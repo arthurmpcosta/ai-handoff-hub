@@ -1,7 +1,7 @@
 import type {
   BrowseResult, Decision, DropzoneResult, HistoryItem, IngestOk, IngestRejected, PackResult, Pipeline,
   ProjectListItem, Profiles, TaskSummary, ValidatePathResult, Workspace, PackFilters, ProfilesOverview, StackPlan, StackPresetInfo,
-  TemplateDoc, TemplateEntry, TemplateVariable,
+  TemplateDoc, TemplateEntry, TemplateVariable, OpenInTarget, GitStatusResult, DropzoneStatusResult, PruneResult,
 } from './types';
 
 export class ApiError extends Error {
@@ -111,6 +111,13 @@ export const api = {
     request<TemplateDoc>('PUT', `${p(slug)}/templates/${encodeURIComponent(stage)}`, { content, base_sha256: baseSha256 }),
   resetTemplate: (slug: string, stage: string, baseSha256: string) =>
     request<TemplateDoc>('POST', `${p(slug)}/templates/${encodeURIComponent(stage)}/reset`, { base_sha256: baseSha256 }),
+  // T-004: o cliente só envia o alvo enumerado; caminhos e comandos são resolvidos no servidor (D-087).
+  openIn: (slug: string, target: OpenInTarget) => request<{ ok: true; target: OpenInTarget; launched: string }>('POST', `${p(slug)}/open-in`, { target }),
+  gitStatus: (slug: string, signal?: AbortSignal) => request<GitStatusResult>('GET', `${p(slug)}/git`, undefined, signal),
+  dropzoneStatus: (slug: string, signal?: AbortSignal) => request<DropzoneStatusResult>('GET', `${p(slug)}/dropzone`, undefined, signal),
+  // DELETE leva corpo `{}`: o servidor exige Content-Type JSON em toda escrita (defesa CSRF).
+  removeProject: (slug: string) => request<{ removed: { slug: string; name: string; path: string }; files_preserved: true }>('DELETE', p(slug), {}),
+  pruneProjects: (slugs?: string[]) => request<PruneResult>('POST', '/api/projects/prune', slugs ? { slugs } : { dry_run: true }),
   ingest: (slug: string, text: string, expect: { task: string | null; stage: string | null }) =>
     request<IngestOk>('POST', `${p(slug)}/ingest`, { text, expect }),
 };

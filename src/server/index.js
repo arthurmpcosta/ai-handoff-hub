@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { URL } from 'node:url';
 import { buildVersion } from '../core/version.js';
 import { TOOL_ROOT, PIPELINE_DIR, pipelinePath } from '../core/paths.js';
-import { exists, withLock } from '../core/fsutil.js';
+import { exists, withLockAsync } from '../core/fsutil.js';
 import { findProject } from '../core/registry.js';
 import { writeServerInfo, clearServerInfo, DEFAULT_PORT, HUB_SERVICE } from '../core/hub-client.js';
 import { Router, HttpError, readJsonBody, sendJson, toErrorResponse } from './http.js';
@@ -17,6 +17,7 @@ import * as tasks from './routes/tasks.js';
 import * as pack from './routes/pack.js';
 import * as ingest from './routes/ingest.js';
 import * as context from './routes/context.js';
+import * as local from './routes/local.js';
 
 export const SERVICE = HUB_SERVICE;
 
@@ -37,7 +38,10 @@ export function createHub(opts = {}) {
     env,
     sse,
     terminal: null,
-    locked: (root, fn) => withLock(pipelinePath(root, '.lock'), fn),
+    watchers,
+    launch: opts.launch, // injetável nos testes (undefined = spawn real, sem shell)
+    // D-088/D-095: todo write em .ai-pipeline/ pelo servidor espera o lock SEM bloquear o event loop (fila + .lock assíncronos).
+    locked: (root, fn) => withLockAsync(pipelinePath(root, '.lock'), fn),
   };
 
   sse.onConnect = (slug) => {
@@ -61,7 +65,7 @@ export function createHub(opts = {}) {
     after(() => setImmediate(() => void close().then(() => opts.onShutdown?.())));
     return { ok: true };
   });
-  for (const m of [projects, pipeline, tasks, pack, ingest, context]) m.register(router, app);
+  for (const m of [projects, pipeline, tasks, pack, ingest, context, local]) m.register(router, app);
   const startedAt = new Date().toISOString();
 
   const extraHosts = (env.AIHUB_ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -94,7 +98,9 @@ export function createHub(opts = {}) {
         if (params.slug) {
           const entry = findProject(params.slug, env);
           if (!entry) throw new HttpError(404, 'unknown_project', `Projeto "${params.slug}" não encontrado.`);
-          if (!exists(path.join(entry.path, PIPELINE_DIR, 'project.json'))) throw new HttpError(409, 'project_missing', `A pasta do projeto não tem mais .ai-pipeline/ (${entry.path}).`);
+          // D-102: remover do registro não exige a pasta no disco (é justamente como se limpa uma entrada indisponível).
+          const lenient = req.method === 'DELETE' && /^\/api\/projects\/[^/]+$/.test(url.pathname);
+          if (!lenient && !exists(path.join(entry.path, PIPELINE_DIR, 'project.json'))) throw new HttpError(409, 'project_missing', `A pasta do projeto não tem mais .ai-pipeline/ (${entry.path}).`);
           ctx.root = entry.path;
         }
         if (writes) ctx.body = await readJsonBody(req);

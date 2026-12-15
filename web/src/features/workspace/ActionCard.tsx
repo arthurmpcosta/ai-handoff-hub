@@ -15,9 +15,10 @@ import type { useWorkspaceState } from '../../hooks/useWorkspaceState';
 type Ctrl = ReturnType<typeof useWorkspaceState>;
 
 /** Card principal: primeiro conteúdo interativo, um único CTA dominante por estado. */
-export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory, onCreateTask, onReopenTask, onOpenSwitcher, onMakePermanent }: {
+export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory, onCreateTask, onReopenTask, onOpenSwitcher, onMakePermanent, onShowDropzone }: {
   ctrl: Ctrl; ws: Workspace; pasteHint: boolean; onOpenHistory: () => void;
   onMakePermanent: (p: PermanentProposal) => void;
+  onShowDropzone: () => void;
   onCreateTask: (title: string, goal?: string) => Promise<unknown>;
   onReopenTask: (id: string) => Promise<unknown>;
   onOpenSwitcher: () => void;
@@ -145,7 +146,7 @@ export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory, onCreateTask, o
       );
       break;
     default:
-      body = <ReadyCard ctrl={ctrl} ws={ws} mode={mode} refs={refs} pasteHint={pasteHint} onMakePermanent={onMakePermanent} />;
+      body = <ReadyCard ctrl={ctrl} ws={ws} mode={mode} refs={refs} pasteHint={pasteHint} onMakePermanent={onMakePermanent} onShowDropzone={onShowDropzone} />;
   }
   return (
     <section ref={card} aria-label="Ação da etapa" data-mode={mode} className="rounded-lg border border-line bg-surface p-3 sm:p-4">

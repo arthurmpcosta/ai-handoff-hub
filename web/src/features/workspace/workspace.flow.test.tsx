@@ -325,7 +325,7 @@ describe('Workspace — Claude Code, SSE e respostas obsoletas', () => {
     renderWs();
     await copyBtn();
     expect(screen.queryByLabelText('Alertas')).not.toBeInTheDocument();
-    expect(screen.getByText('git: main')).toBeInTheDocument();
+    expect(screen.getByText(/git: main/)).toBeInTheDocument();
   });
 
   it('commits não enviados e contrato desatualizado geram os banners', async () => {

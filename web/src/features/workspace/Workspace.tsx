@@ -17,6 +17,7 @@ import { ActionCard } from './ActionCard';
 import { ResourceShortcuts, type ResourceKind } from './ResourceShortcuts';
 import { ConnectionStatus } from './ConnectionStatus';
 import { DropzoneStatus } from './DropzoneStatus';
+import { GitStatusDrawer } from './GitStatusDrawer';
 import { QuickSwitcher } from '../projects/QuickSwitcher';
 import { ApiError } from '../../api/client';
 import { DecisionsViewer } from '../history/DecisionsViewer';
@@ -24,13 +25,16 @@ import { TaskHistory } from '../history/TaskHistory';
 import { HandoffViewer } from '../history/HandoffViewer';
 import { ConfigDrawer, type ConfigTab } from '../pipeline/ConfigDrawer';
 import type { PermanentProposal } from './PackXRay';
-import type { Profile } from '../../api/types';
+import type { OpenInTarget, Profile } from '../../api/types';
+import { copyText as copyTextSafe } from '../../lib/clipboard';
 
 type Overlay = ResourceKind | 'terminal' | 'git' | null;
 
 /** Cockpit único: a única tela de operação recorrente (D-026). */
 export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpenProject, onMissing, switcherOpen = false, onCloseSwitcher = () => {}, onBusyChange }: {
-  slug: string; themePref: ThemePref; onCycleTheme: () => void; onOpenSwitcher: () => void; onOpenProject: (slug: string) => void; onMissing: (message: string) => void;
+  slug: string; themePref: ThemePref; onCycleTheme: () => void; onOpenSwitcher: () => void; onOpenProject: (slug: string) => void;
+  /** Volta ao Picker: projeto inexistente ou removido do registro (kind 'removed', sem erro). */
+  onMissing: (message: string, kind?: 'removed') => void;
   /** O seletor (Ctrl+K) é renderizado aqui para usar a mesma autoridade de mutações de contexto (D-050). */
   switcherOpen?: boolean; onCloseSwitcher?: () => void;
   /** Informa ao AppShell se há operação de contexto em voo (Ctrl+K respeita). */
@@ -59,10 +63,33 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
     }
   }, [ws?.task?.id, closing, closeState.busy, toast]);
 
-  // projeto inexistente/removido: volta ao seletor com erro
+  // projeto inexistente: volta ao seletor com erro
   useEffect(() => {
     if (ctrl.loadError && !ctrl.loadError.isNetwork && !ws) onMissing(ctrl.loadError.message);
   }, [ctrl.loadError, ws, onMissing]);
+  // D-110: removido do registro em outra aba ou pelo terminal (confirmado no registro). O hook já bloqueou ações, fechou o SSE e
+  // descartou pacotes; aqui só voltamos ao Picker com um aviso (sem loop de 404/SSE).
+  useEffect(() => {
+    if (ctrl.gone) onMissing('Este projeto foi removido da lista em outra aba ou pelo terminal. Seus arquivos foram preservados.', 'removed');
+  }, [ctrl.gone, onMissing]);
+
+  // Atalhos locais (D-105): só alvos enumerados; o servidor resolve os caminhos. Guard síncrono contra clique duplo.
+  const openingRef = useRef(false);
+  const [opening, setOpening] = useState<OpenInTarget | null>(null);
+  const [openError, setOpenError] = useState<{ target: OpenInTarget; code: string; message: string; settingsPath?: string } | null>(null);
+  const openIn = (target: OpenInTarget) => {
+    if (openingRef.current) return;
+    openingRef.current = true;
+    setOpening(target);
+    setOpenError(null);
+    api.openIn(slug, target)
+      .then(() => toast({ folder: 'Abertura da pasta solicitada.', dropzone: 'Abertura da pasta da Dropzone solicitada.', vscode: 'Abertura do VS Code solicitada.' }[target], 'info'))
+      .catch((e) => {
+        const err = e instanceof ApiError ? e : null;
+        setOpenError({ target, code: err?.code ?? 'error', message: err?.message ?? 'Não foi possível concluir a abertura.', settingsPath: (err?.details as { settings_path?: string } | undefined)?.settings_path });
+      })
+      .finally(() => { openingRef.current = false; setOpening(null); });
+  };
 
   // limpa a orientação de colagem quando a etapa muda ou uma colagem válida é aceita
   useEffect(() => setPasteHint(false), [ctrl.key]);
@@ -150,13 +177,15 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
 
   const main = (
     <div className="flex flex-col gap-3">
-      <WorkspaceHeader ws={ws} themePref={themePref} onCycleTheme={onCycleTheme} onOpenSwitcher={onOpenSwitcher} busy={ctrl.contextBusy} onCloseTask={() => { setCloseState({ busy: false, error: null }); setClosing({ id: ws.task!.id, title: ws.task!.title }); }} />
+      <WorkspaceHeader ws={ws} themePref={themePref} onCycleTheme={onCycleTheme} onOpenSwitcher={onOpenSwitcher} busy={ctrl.contextBusy} onCloseTask={() => { setCloseState({ busy: false, error: null }); setClosing({ id: ws.task!.id, title: ws.task!.title }); }} onOpenIn={openIn} onOpenGit={() => setOverlay('git')} />
+      {ctrl.loadError?.code === 'project_missing' && <Notice tone="warning" title="A pasta do projeto não está acessível">{ctrl.loadError.message} O projeto continua na lista; reconecte a pasta e atualize.</Notice>}
+      {openError && <OpenInNotice error={openError} busy={opening !== null} onRetry={() => openIn(openError.target)} onDismiss={() => setOpenError(null)} />}
       <PipelineStepper ws={ws} />
       <AlertStrip ws={ws} h={{ contractReady: Boolean(freshContract), onCopyContract: copyContract, onTerminalDetails: () => setOverlay('terminal'), onGitDetails: () => setOverlay('git') }} />
-      <ActionCard ctrl={ctrl} ws={ws} pasteHint={pasteHint} onOpenHistory={() => setOverlay('history')} onCreateTask={createTask} onReopenTask={reopenTask} onOpenSwitcher={onOpenSwitcher} onMakePermanent={openPermanent} />
+      <ActionCard ctrl={ctrl} ws={ws} pasteHint={pasteHint} onOpenHistory={() => setOverlay('history')} onCreateTask={createTask} onReopenTask={reopenTask} onOpenSwitcher={onOpenSwitcher} onMakePermanent={openPermanent} onShowDropzone={() => openIn('dropzone')} />
       {!wide && <ResourceShortcuts ws={ws} onOpen={setOverlay} />}
       <ConnectionStatus conn={ctrl.conn} />
-      <DropzoneStatus info={ctrl.dzInfo} ws={ws} />
+      <DropzoneStatus remote={ctrl.dzRemote} ws={ws} onShowInFolder={() => openIn('dropzone')} onRetry={ctrl.refreshDropzone} opening={opening === 'dropzone'} />
     </div>
   );
 
@@ -222,17 +251,7 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
           <p className="mt-3 text-xs text-muted">Comandos como /hub-pack e /hub-run usam a pasta do terminal. Nada foi alterado automaticamente.</p>
         </Dialog>
       )}
-      {overlay === 'git' && (
-        <Dialog title="Status do git" onRequestClose={() => setOverlay(null)} footer={<Button block onClick={() => setOverlay(null)}>Fechar</Button>}>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
-            <dt className="text-muted">Branch</dt><dd>{ws.git.branch ?? '—'}</dd>
-            <dt className="text-muted">Upstream</dt><dd className="break-anywhere">{ws.git.upstream ?? 'não configurado'}</dd>
-            <dt className="text-muted">Commits não enviados</dt><dd className="tabular">{ws.git.ahead ?? '—'}</dd>
-            <dt className="text-muted">Arquivos alterados</dt><dd className="tabular">{ws.git.changed_files ?? '—'}</dd>
-          </dl>
-          <p className="mt-3 text-xs text-muted">O Hub não executa git push nem altera o repositório.</p>
-        </Dialog>
-      )}
+      {overlay === 'git' && <GitStatusDrawer slug={slug} projectName={ws.project.name} liveSignature={`${ws.git.changed_files}|${ws.git.ahead}|${ws.git.branch}`} onClose={() => setOverlay(null)} />}
     </main>
   );
 }
@@ -250,5 +269,32 @@ function LastHandoffDrawer({ slug, onClose }: { slug: string; onClose: () => voi
         <div className="flex flex-col gap-2"><p className="break-anywhere font-mono text-sm font-semibold">{data.file}</p><HandoffViewer content={data.content} name={data.file} /></div>
       )}
     </Drawer>
+  );
+}
+
+/** Falha ao abrir pasta/Dropzone/VS Code: aviso acionável (não só toast), com orientação e a configuração do editor. */
+function OpenInNotice({ error, busy, onRetry, onDismiss }: { error: { target: OpenInTarget; code: string; message: string; settingsPath?: string }; busy: boolean; onRetry: () => void; onDismiss: () => void }) {
+  const toast = useToast();
+  const title = error.code === 'bad_editor_config' ? 'Configuração do editor inválida'
+    : error.code === 'dropzone_not_found' ? 'A Dropzone ainda não existe'
+    : error.target === 'vscode' ? 'Não foi possível abrir o VS Code'
+    : error.target === 'dropzone' ? 'Não foi possível abrir a pasta da Dropzone' : 'Não foi possível abrir a pasta';
+  return (
+    <Notice
+      tone={error.code === 'dropzone_not_found' ? 'info' : 'danger'}
+      title={title}
+      actions={(
+        <div className="flex flex-wrap gap-2">
+          {error.settingsPath && <Button onClick={() => void copyTextSafe(error.settingsPath!).then((ok) => toast(ok ? 'Caminho copiado' : 'Não foi possível copiar o caminho', 'info'))}>Copiar caminho</Button>}
+          {error.code !== 'dropzone_not_found' && <Button disabled={busy} onClick={onRetry}>Tentar novamente</Button>}
+          <Button variant="ghost" onClick={onDismiss}>Fechar aviso</Button>
+        </div>
+      )}
+    >
+      <p className="break-anywhere">{error.message}</p>
+      {error.code === 'bad_editor_config' && <p className="mt-1 text-xs">Formato esperado: uma lista não vazia de textos (executável e argumentos). O Hub nunca usa shell.</p>}
+      {error.code === 'dropzone_not_found' && <p className="mt-1 text-xs">Gere um pacote na etapa atual primeiro.</p>}
+      {error.settingsPath && <p className="mt-1 break-all font-mono text-xs">{error.settingsPath}</p>}
+    </Notice>
   );
 }

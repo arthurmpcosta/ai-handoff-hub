@@ -98,7 +98,7 @@ export function buildWorkspace(root, { terminal = null } = {}) {
     decisions_count: readDecisions(root).length,
     last_handoff: history[0] ?? null,
     claude_code: claudeCodeStatus(root, task, stage),
-    git: { available: git.available, branch: git.branch, ahead: git.ahead, upstream: git.upstream, changed_files: git.available ? git.changes.length : null },
+    git: { available: git.available, branch: git.branch, ahead: git.ahead, upstream: git.upstream, changed_files: git.available ? git.total : null },
     terminal: termInfo,
   };
 }

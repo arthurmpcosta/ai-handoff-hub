@@ -40,6 +40,16 @@ export class SseHub {
     for (const c of this.clients) if (slug === '*' || c.slug === slug || c.slug === '*') this.send(c, event, { project: slug, ...data });
   }
 
+  /** Encerra as conexões de um projeto (D-110: projeto desregistrado). O EventSource do navegador não reconecta a um 404. */
+  drop(slug) {
+    for (const c of [...this.clients]) {
+      if (c.slug !== slug) continue;
+      this.clients.delete(c);
+      c.res.end();
+    }
+    this.onDisconnect?.(slug);
+  }
+
   count(slug) {
     return [...this.clients].filter((c) => c.slug === slug).length;
   }

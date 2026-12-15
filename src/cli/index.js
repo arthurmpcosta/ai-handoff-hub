@@ -18,6 +18,7 @@ const COMMANDS = {
   pipeline: () => import('./commands/pipeline.js'),
   contract: () => import('./commands/contract.js'),
   profiles: () => import('./commands/profiles.js'),
+  projects: () => import('./commands/projects.js'),
   template: () => import('./commands/template.js'),
   'install-commands': () => import('./commands/install-commands.js'),
 };
@@ -33,7 +34,8 @@ Uso: aihub <comando> [opções]
   pack [--profile p]      monta o pacote da etapa atual e copia  (--no-copy --print --out arq --dropzone)
                           Raio-X: --xray (composição sem copiar/salvar), --exclude-file <arq> (repetível), --no-diff
   ingest [arq|-]          valida e grava um handoff; sem argumento, processa inbox/  (--dry-run)
-  task new|list|switch|close
+  task new|list|switch|close|reopen
+  projects list|remove <slug>|prune [--yes]   gerencia o registro global (nunca apaga arquivos do projeto)
   stage status|next|back|set <id>|start
   state show|refresh|compact|edit
   pipeline show|edit|save-preset <nome>

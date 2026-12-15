@@ -8,7 +8,7 @@ import { ProjectWizard } from '../features/projects/ProjectWizard';
 import { QuickSwitcher } from '../features/projects/QuickSwitcher';
 import { Workspace } from '../features/workspace/Workspace';
 
-type View = { kind: 'picker'; error?: string } | { kind: 'wizard' } | { kind: 'workspace'; slug: string };
+type View = { kind: 'picker'; error?: string; notice?: string } | { kind: 'wizard' } | { kind: 'workspace'; slug: string };
 
 const readSlug = () => new URLSearchParams(window.location.search).get('project');
 
@@ -30,9 +30,10 @@ export function AppShell() {
   const busyRef = useRef(false);
   const setBusy = useCallback((b: boolean) => { busyRef.current = b; }, []);
 
-  const go = useCallback((v: View) => {
+  const go = useCallback((v: View, replace = false) => {
     const url = v.kind === 'workspace' ? `?project=${encodeURIComponent(v.slug)}` : window.location.pathname;
-    window.history.pushState({}, '', url);
+    // replace: projeto removido — o Voltar do navegador não pode reabrir a URL removida em loop (D-110)
+    if (replace) window.history.replaceState({}, '', url); else window.history.pushState({}, '', url);
     setView(v);
     setSwitcher(false);
   }, []);
@@ -50,7 +51,7 @@ export function AppShell() {
   return (
     <ToastProvider>
       {view.kind === 'picker' && (
-        <ProjectPicker error={view.error} themePref={theme.pref} onCycleTheme={theme.cycle} onOpen={(slug) => go({ kind: 'workspace', slug })} onNew={() => go({ kind: 'wizard' })} />
+        <ProjectPicker error={view.error} notice={view.notice} themePref={theme.pref} onCycleTheme={theme.cycle} onOpen={(slug) => go({ kind: 'workspace', slug })} onNew={() => go({ kind: 'wizard' })} />
       )}
       {view.kind === 'wizard' && <ProjectWizard onCancel={() => go({ kind: 'picker' })} onDone={(slug) => go({ kind: 'workspace', slug })} />}
       {view.kind === 'workspace' && (
@@ -61,7 +62,7 @@ export function AppShell() {
           onCycleTheme={theme.cycle}
           onOpenSwitcher={openSwitcher}
           onOpenProject={(slug) => go({ kind: 'workspace', slug })}
-          onMissing={(message) => go({ kind: 'picker', error: message })}
+          onMissing={(message, kind) => (kind === 'removed' ? go({ kind: 'picker', notice: message }, true) : go({ kind: 'picker', error: message }))}
           switcherOpen={switcher}
           onCloseSwitcher={closeSwitcher}
           onBusyChange={setBusy}

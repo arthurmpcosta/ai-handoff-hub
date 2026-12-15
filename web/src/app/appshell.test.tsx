@@ -27,9 +27,9 @@ beforeEach(() => { FakeEventSource.reset(); });
 describe('AppShell — Picker, ?project= e QuickSwitcher', () => {
   it('raiz mostra o Picker com o último projeto pré-selecionado; Enter abre', async () => {
     setup('/');
-    const list = await screen.findByRole('listbox', { name: 'Projetos recentes' });
-    await waitFor(() => expect(screen.getByRole('option', { name: /Demo/ })).toHaveAttribute('aria-selected', 'true'));
-    list.focus();
+    await screen.findByRole('list', { name: 'Projetos recentes' });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Demo/ })).toHaveAttribute('aria-current', 'true'));
+    screen.getByRole('button', { name: /^Demo/ }).focus();
     await userEvent.keyboard('{Enter}');
     expect(await screen.findByRole('region', { name: 'Ação da etapa' })).toBeInTheDocument();
     expect(window.location.search).toBe('?project=demo');
@@ -44,7 +44,7 @@ describe('AppShell — Picker, ?project= e QuickSwitcher', () => {
   it('projeto inexistente volta ao Picker com erro', async () => {
     setup('/?project=ghost');
     expect(await screen.findByText('Não foi possível abrir o projeto')).toBeInTheDocument();
-    expect(await screen.findByRole('listbox', { name: 'Projetos recentes' })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Projetos recentes' })).toBeInTheDocument();
   });
 
   it('Ctrl+K abre o seletor; Esc fecha', async () => {

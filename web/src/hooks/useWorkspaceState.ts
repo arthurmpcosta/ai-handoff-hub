@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { api, ApiError, RejectedError } from '../api/client';
-import type { PackFilters, Workspace } from '../api/types';
+import type { DropzoneStatusResult, PackFilters, Workspace } from '../api/types';
 import { EMPTY_FILTERS, filtersSig, normalizeFilters, normalizePath } from '../features/workspace/packFilters';
 import { copyText } from '../lib/clipboard';
 import { cardMode, initialState, reducer, workspaceKey } from '../features/workspace/machine';
@@ -8,19 +8,18 @@ import { useToast } from '../components/ui/Toast';
 
 export type Connection = 'connecting' | 'connected' | 'reconnecting';
 
-/** Última gravação conhecida da Dropzone do projeto (D-053): informação de sessão, não vinculada à tarefa em foco. */
-export interface DropzoneSessionInfo {
-  project: string;
-  task: string;
-  stage: string;
-  path: string;
-  /** 'confirmed' só quando uma gravação anterior da MESMA sessão foi vista e esta é uma gravação distinta. */
-  overwrite: 'confirmed' | 'unknown';
-  /** Momento em que a confirmação chegou a ESTA sessão do navegador (não é horário de gravação em disco). */
-  observedAt: number;
+/**
+ * Estado REMOTO da Dropzone (D-107): a fonte autoritativa é GET /dropzone (arquivo + metadados + integridade), não a memória da aba.
+ * Falha de consulta NÃO é arquivo ausente: os dados anteriores ficam, marcados como não verificados.
+ */
+export interface DropzoneRemote {
+  status: 'loading' | 'ok' | 'error';
+  data: DropzoneStatusResult | null;
+  error: string | null;
+  /** Momento (desta sessão) da última verificação bem-sucedida; null = nunca verificado. */
+  verifiedAt: number | null;
 }
-const dzSessions = new Map<string, DropzoneSessionInfo>(); // sobrevive à troca de tarefa e de tela; nunca mistura projetos
-const ECHO_WINDOW_MS = 8000;
+const DZ_DEBOUNCE_MS = 80; // agrupa HTTP + SSE + reconexão da MESMA gravação numa só consulta
 
 export type ContextMutation = 'create' | 'close' | 'reopen' | 'focus';
 /** Mutação de contexto recusada porque outra operação está em voo (guard síncrono). */
@@ -59,8 +58,12 @@ export function useWorkspaceState(slug: string) {
   const slugRef = useRef(slug);
   slugRef.current = slug;
   const [mutating, setMutating] = useState<ContextMutation | null>(null);
-  const [dzInfo, setDzInfo] = useState<DropzoneSessionInfo | null>(() => dzSessions.get(slug) ?? null);
-  const echoes = useRef<{ task: string; stage: string; at: number }[]>([]);
+  const [dzRemote, setDzRemote] = useState<DropzoneRemote>({ status: 'loading', data: null, error: null, verifiedAt: null });
+  const dzSeq = useRef(0);
+  const dzTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // D-110: projeto removido do registro (em outra aba ou pelo terminal). Bloqueia ações, fecha SSE e devolve ao Picker.
+  const [gone, setGone] = useState(false);
+  const goneRef = useRef(false);
 
   const scope = ws?.task && ws.stage ? `${ws.task.id}|${ws.stage.id}` : null;
   const profile = ws?.stage ? (override && override.scope === scope ? override.profile : ws.stage.context_profile) : null;
@@ -76,12 +79,40 @@ export function useWorkspaceState(slug: string) {
   /** Qualquer operação que mude ou dependa do contexto ativo está em voo (ingestão, Dropzone, criar/encerrar/reabrir/trocar). */
   const contextBusy = state.submitting || state.dropzone.status === 'saving' || mutating !== null;
 
-  const applyDropzoneWrite = useCallback((w: { task: string; stage: string; path: string }) => {
-    const prev = dzSessions.get(slugRef.current) ?? null;
-    const next: DropzoneSessionInfo = { project: slugRef.current, ...w, overwrite: prev ? 'confirmed' : 'unknown', observedAt: Date.now() };
-    dzSessions.set(slugRef.current, next);
-    setDzInfo(next);
+  const markGone = useCallback(() => {
+    if (goneRef.current) return;
+    goneRef.current = true;
+    loadSeq.current++; // respostas em voo deixam de valer
+    dzSeq.current++;
+    clearTimeout(dzTimer.current);
+    packRev.current++;
+    dispatch({ type: 'KEY_CHANGED', key: null }); // pacotes/estado operacional descartados
+    setGone(true);
   }, []);
+  /** Só marca remoção depois de confirmar no registro: 404 isolado ou falha de rede não bastam (D-110). */
+  const confirmGone = useCallback(async () => {
+    try {
+      const r = await api.projects();
+      if (!r.projects.some((p) => p.slug === slugRef.current)) markGone();
+    } catch { /* sem resposta: não é remoção */ }
+  }, [markGone]);
+
+  const refreshDropzone = useCallback(() => {
+    if (goneRef.current) return;
+    clearTimeout(dzTimer.current);
+    dzTimer.current = setTimeout(() => {
+      const my = ++dzSeq.current;
+      const startedIn = slugRef.current;
+      api.dropzoneStatus(startedIn).then((d) => {
+        if (my !== dzSeq.current || slugRef.current !== startedIn) return;
+        setDzRemote({ status: 'ok', data: d, error: null, verifiedAt: Date.now() });
+      }).catch((e) => {
+        if (my !== dzSeq.current || slugRef.current !== startedIn) return;
+        if (e instanceof ApiError && e.code === 'unknown_project') { void confirmGone(); return; }
+        setDzRemote((prev) => ({ ...prev, status: 'error', error: e instanceof ApiError ? e.message : 'Falha ao verificar a Dropzone.' }));
+      });
+    }, DZ_DEBOUNCE_MS);
+  }, [confirmGone]);
 
   const load = useCallback(async () => {
     const id = ++loadSeq.current;
@@ -93,11 +124,12 @@ export function useWorkspaceState(slug: string) {
     } catch (e) {
       if (id !== loadSeq.current) return;
       if (e instanceof ApiError) {
+        if (e.code === 'unknown_project') { void confirmGone(); return; }
         setLoadError(e);
         if (e.isNetwork) setConn('reconnecting');
       }
     }
-  }, [slug]);
+  }, [slug, confirmGone]);
 
   // trocou de projeto: recomeça do zero (nada de estado local do projeto anterior)
   useEffect(() => {
@@ -105,11 +137,13 @@ export function useWorkspaceState(slug: string) {
     setLoadError(null);
     setOverride(null);
     setConn('connecting');
-    setDzInfo(dzSessions.get(slug) ?? null);
-    echoes.current = [];
+    setDzRemote({ status: 'loading', data: null, error: null, verifiedAt: null });
+    goneRef.current = false;
+    setGone(false);
     loadSeq.current++;
     void load();
-  }, [slug, load]);
+    refreshDropzone();
+  }, [slug, load, refreshDropzone]);
 
   useEffect(() => {
     dispatch({ type: 'KEY_CHANGED', key });
@@ -117,7 +151,7 @@ export function useWorkspaceState(slug: string) {
 
   // SSE
   useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
+    if (typeof EventSource === 'undefined' || gone) return; // projeto removido: nenhuma reconexão (sem loop)
     const es = new EventSource(`/api/events?project=${encodeURIComponent(slug)}`);
     let seenHello = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -130,7 +164,7 @@ export function useWorkspaceState(slug: string) {
     };
     es.addEventListener('hello', () => {
       setConn('connected');
-      if (seenHello) schedule(true); // reconectou: reconcilia com o servidor
+      if (seenHello) { schedule(true); refreshDropzone(); } // reconectou: reconcilia com o servidor
       seenHello = true;
     });
     es.onerror = () => setConn('reconnecting');
@@ -140,39 +174,32 @@ export function useWorkspaceState(slug: string) {
     });
     es.addEventListener('ingested', () => schedule(true));
     es.addEventListener('terminal', () => schedule(false));
-    // Gravação na Dropzone (D-053): o eco da NOSSA gravação (resposta HTTP + SSE) conta uma vez só. Evento externo
-    // atualiza o indicador e invalida o prompt local; nunca toca no clipboard nem no foco.
-    es.addEventListener('dropzone', (e) => {
-      let d: { path?: string; stage?: string; task?: string } = {};
-      try { d = JSON.parse((e as MessageEvent).data); } catch { return; }
-      if (!d.path || !d.stage || !d.task) return;
-      const now = Date.now();
-      echoes.current = echoes.current.filter((x) => now - x.at <= ECHO_WINDOW_MS);
-      const i = echoes.current.findIndex((x) => x.task === d.task && x.stage === d.stage);
-      if (i >= 0) { echoes.current.splice(i, 1); return; }
-      applyDropzoneWrite({ task: d.task, stage: d.stage, path: d.path });
-      if (keyRef.current) dispatch({ type: 'DZ_INVALIDATED', key: keyRef.current });
-    });
+    // Gravação na Dropzone: o evento só AVISA; o estado vem de GET /dropzone e a invalidação do prompt local é decidida pelos
+    // metadados/hash (o eco da nossa própria gravação tem o mesmo sha256 e não invalida nada). Nunca toca no clipboard nem no foco.
+    es.addEventListener('dropzone', () => refreshDropzone());
+    // Projeto desregistrado por outra aba/CLI: o servidor avisa e encerra o stream; confirmamos no registro antes de sair.
+    es.addEventListener('removed', () => void confirmGone());
     return () => {
       clearTimeout(timer);
       es.close();
     };
-  }, [slug, load, applyDropzoneWrite]);
+  }, [slug, load, refreshDropzone, confirmGone, gone]);
 
   // Voltar para a aba: só atualiza dados (sem mexer no foco).
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         void load();
+        refreshDropzone();
         setPackTick((t) => t + 1);
       }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [load]);
+  }, [load, refreshDropzone]);
 
   // Preparar o pacote ANTES de habilitar o copiar (o texto precisa estar pronto para o gesto).
-  const needsPack = Boolean(ws?.task && ws.task.status === 'open' && ws.stage && ws.stage.tool !== 'claude-code');
+  const needsPack = Boolean(!gone && ws?.task && ws.task.status === 'open' && ws.stage && ws.stage.tool !== 'claude-code');
   useEffect(() => {
     if (!key || !needsPack) return;
     const ctrl = new AbortController();
@@ -195,6 +222,25 @@ export function useWorkspaceState(slug: string) {
     return () => { clearTimeout(timer); ctrl.abort(); };
   }, [key, needsPack, slug, profile, packTick, sig]);
 
+  // Dropzone: reverifica quando a tarefa/etapa em foco muda (o servidor recalcula stale) — sem hash no Workspace (D-103).
+  useEffect(() => { refreshDropzone(); }, [scope, refreshDropzone]);
+
+  // Invalidação do prompt operacional (D-107/D-108): só com EVIDÊNCIA vinda do servidor — arquivo sumiu, foi editado, pertence a outro
+  // contexto ou o sha256 difere do que ESTA aba gravou. Eco da mesma gravação (mesmo hash) não invalida. Não mexe no clipboard
+  // e não impede a ingestão de um retorno válido.
+  useEffect(() => {
+    const d = state.dropzone;
+    const remote = dzRemote.data;
+    if (!key || !remote || (d.status !== 'saved' && d.status !== 'copied' && d.status !== 'copy_error')) return;
+    const mine = d.result.meta?.sha256 ?? null;
+    let reason: 'missing' | 'modified' | 'stale' | 'replaced' | null = null;
+    if (!remote.exists) reason = 'missing';
+    else if (remote.modified_externally) reason = 'modified';
+    else if (remote.stale) reason = 'stale';
+    else if (mine && (!remote.meta || remote.meta.sha256 !== mine)) reason = 'replaced';
+    if (reason) dispatch({ type: 'DZ_INVALIDATED', key, reason });
+  }, [dzRemote.data, state.dropzone, key]);
+
   /* ----------------------------- ações (todas por gesto do usuário) ----------------------------- */
 
   const copyPack = useCallback(() => {
@@ -206,25 +252,22 @@ export function useWorkspaceState(slug: string) {
   }, [state.pack.data, state.pack.status, state.pack.sig, key]);
 
   const saveDropzone = useCallback(() => {
-    if (!key || dzFlight.current || mutRef.current || inFlight.current || state.dropzone.status === 'saving') return;
+    if (!key || goneRef.current || dzFlight.current || mutRef.current || inFlight.current || state.dropzone.status === 'saving') return;
     if (state.pack.status !== 'ready' || state.pack.sig !== sigRef.current) return; // só grava com snapshot correspondente à configuração atual
     const snapshot = normalizeFilters(filterRef.current.key === key ? filterRef.current.f : EMPTY_FILTERS); // configuração imutável desta gravação
     dzFlight.current = true;
-    const echo = { task: ws?.task?.id ?? '', stage: ws?.stage?.id ?? '', at: Date.now() };
-    echoes.current.push(echo); // o SSE da própria gravação pode chegar antes da resposta HTTP
     dispatch({ type: 'DZ_SAVING', key });
     api
       .dropzone(slug, profile ?? undefined, snapshot)
       .then((result) => {
-        applyDropzoneWrite({ task: result.task, stage: result.stage, path: result.path });
         dispatch({ type: 'DZ_SAVED', key, result });
+        refreshDropzone(); // estado autoritativo (inclui falha de sidecar: aparece como arquivo sem metadados)
       })
       .catch((e) => {
-        echoes.current = echoes.current.filter((x) => x !== echo); // falha não atualiza o indicador
         dispatch({ type: 'DZ_SAVE_FAILED', key, message: e instanceof ApiError ? e.message : 'Falha ao gravar na Dropzone.' });
       })
       .finally(() => { dzFlight.current = false; });
-  }, [slug, profile, key, ws, state.dropzone.status, state.pack.status, state.pack.sig, applyDropzoneWrite]);
+  }, [slug, profile, key, state.dropzone.status, state.pack.status, state.pack.sig, refreshDropzone]);
 
   const copyPrompt = useCallback(() => {
     const d = state.dropzone;
@@ -234,7 +277,7 @@ export function useWorkspaceState(slug: string) {
 
   const submit = useCallback(
     async (text: string, expectOverride?: { task: string | null; stage: string | null }) => {
-      if (inFlight.current || mutRef.current || dzFlight.current || !key || !ws) return; // uma submissão por vez; nunca durante mutação de contexto
+      if (inFlight.current || mutRef.current || dzFlight.current || goneRef.current || !key || !ws) return; // uma submissão por vez; nunca durante mutação de contexto
       const expect = expectOverride ?? { task: ws.task?.id ?? null, stage: ws.stage?.id ?? null };
       inFlight.current = true;
       submitExpect.current = expect;
@@ -295,6 +338,7 @@ export function useWorkspaceState(slug: string) {
   const actions = useMemo(
     () => ({
       reload: () => void load(),
+      refreshDropzone: () => { void refreshDropzone(); },
       refreshPack: () => setPackTick((t) => t + 1),
       setExcluded, setDiffOff, clearFilters, dropFilters,
       setProfile: (p: string) => scope && setOverride({ scope, profile: p }),
@@ -306,7 +350,7 @@ export function useWorkspaceState(slug: string) {
         void load();
       },
     }),
-    [load, slug, scope, setExcluded, setDiffOff, clearFilters, dropFilters],
+    [load, slug, scope, setExcluded, setDiffOff, clearFilters, dropFilters, refreshDropzone],
   );
 
   /**
@@ -315,7 +359,7 @@ export function useWorkspaceState(slug: string) {
    */
   const mutate = useCallback(
     async (kind: ContextMutation, call: () => Promise<Workspace>, focus: boolean): Promise<Workspace> => {
-      if (inFlight.current || dzFlight.current || mutRef.current) throw new ContextBusyError();
+      if (inFlight.current || dzFlight.current || mutRef.current || goneRef.current) throw new ContextBusyError();
       mutRef.current = kind;
       setMutating(kind);
       const startedIn = slug;
@@ -346,5 +390,5 @@ export function useWorkspaceState(slug: string) {
   const closeTask = useCallback((id: string) => mutate('close', () => api.closeTask(slug, id), false), [mutate, slug]);
 
   const packFresh = state.pack.status === 'ready' && state.pack.sig === sig;
-  return { ws, setWs, loadError, conn, state, mode, profile, key, filters, packFresh, mutating, contextBusy, dzInfo, createTask, focusTask, reopenTask, closeTask, copyPack, saveDropzone, copyPrompt, submit, retrySubmit, ...actions };
+  return { ws, setWs, loadError, conn, state, mode, profile, key, filters, packFresh, mutating, contextBusy, dzRemote, gone, createTask, focusTask, reopenTask, closeTask, copyPack, saveDropzone, copyPrompt, submit, retrySubmit, ...actions };
 }

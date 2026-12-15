@@ -19,8 +19,8 @@ export function register(router, app) {
 
   router.add('GET', '/api/projects/:slug/tasks', ({ root }) => ({ tasks: listTasks(root) }));
 
-  router.add('POST', '/api/projects/:slug/tasks', ({ root, body }) => {
-    const t = app.locked(root, () => {
+  router.add('POST', '/api/projects/:slug/tasks', async ({ root, body }) => {
+    const t = await app.locked(root, () => {
       const created = createTask(root, { title: String(body.title ?? '').trim(), slug: body.slug, goal: body.goal });
       refreshState(root, { resetNext: true });
       return created;
@@ -44,26 +44,26 @@ export function register(router, app) {
   });
 
   // Troca de foco (D-023): 1 tarefa em foco por vez.
-  router.add('POST', '/api/projects/:slug/tasks/:id/focus', ({ root, params }) => {
+  router.add('POST', '/api/projects/:slug/tasks/:id/focus', async ({ root, params }) => {
     const id = checkId(params.id);
-    app.locked(root, () => {
+    await app.locked(root, () => {
       switchTask(root, id);
       refreshState(root, { resetNext: true });
     });
     return ws(root);
   });
-  router.add('POST', '/api/projects/:slug/tasks/:id/close', ({ root, params }) => {
+  router.add('POST', '/api/projects/:slug/tasks/:id/close', async ({ root, params }) => {
     const id = checkId(params.id);
-    app.locked(root, () => {
+    await app.locked(root, () => {
       closeTask(root, id);
       refreshState(root, { resetNext: true });
     });
     return ws(root);
   });
 
-  router.add('POST', '/api/projects/:slug/tasks/:id/reopen', ({ root, params }) => {
+  router.add('POST', '/api/projects/:slug/tasks/:id/reopen', async ({ root, params }) => {
     const id = checkId(params.id);
-    app.locked(root, () => {
+    await app.locked(root, () => {
       reopenTask(root, id);
       refreshState(root, { resetNext: true });
     });

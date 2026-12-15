@@ -18,6 +18,8 @@ export type DropzoneState =
   | { status: 'copy_error'; result: DropzoneResult }
   | { status: 'copied'; result: DropzoneResult };
 
+export type DzInvalidReason = 'missing' | 'modified' | 'stale' | 'replaced';
+
 export interface UiState {
   key: string | null; // projeto|tarefa|etapa|perfil a que o estado pertence
   /** `sig`: assinatura dos filtros efêmeros com que `data` foi montado (D-076). Diferente da atual = pacote obsoleto. */
@@ -34,6 +36,8 @@ export interface UiState {
   pendingForce: boolean; // o foco pendente veio de uma ação explícita de contexto (criar/reabrir/trocar tarefa)
   /** Outra gravação mudou a Dropzone depois da nossa: o prompt local não vale mais (D-053). */
   dzExternalChange: boolean;
+  /** Por que o arquivo/prompt deixou de valer (D-107); null quando não há invalidação. */
+  dzInvalidReason: DzInvalidReason | null;
   /** Os filtros do Raio-X mudaram depois de uma gravação: o arquivo/prompt gravados não correspondem à configuração atual. */
   dzConfigChanged: boolean;
 }
@@ -52,6 +56,7 @@ export const initialState: UiState = {
   pendingFocus: false,
   pendingForce: false,
   dzExternalChange: false,
+  dzInvalidReason: null,
   dzConfigChanged: false,
 };
 
@@ -71,7 +76,7 @@ export type Action =
   | { type: 'SUBMIT_FAILED'; key: string; message: string; stale?: boolean }
   | { type: 'SUBMIT_OK'; ws: Workspace }
   | { type: 'CONTEXT_APPLIED'; ws: Workspace } // criar/reabrir/trocar tarefa: contexto novo confirmado pelo servidor
-  | { type: 'DZ_INVALIDATED'; key: string }
+  | { type: 'DZ_INVALIDATED'; key: string; reason?: DzInvalidReason }
   | { type: 'DISMISS_VALIDATION' }
   | { type: 'DISMISS_OPERROR' }
   | { type: 'DISMISS_COPY_FAILED' }
@@ -117,10 +122,10 @@ export function reducer(state: UiState, a: Action): UiState {
       if (a.key !== state.key) return state;
       return a.ok ? { ...state, copied: a.kind, copyFailed: false } : { ...state, copyFailed: true };
     case 'DZ_SAVING':
-      return a.key !== state.key ? state : { ...state, dropzone: { status: 'saving' }, dzExternalChange: false, dzConfigChanged: false };
+      return a.key !== state.key ? state : { ...state, dropzone: { status: 'saving' }, dzExternalChange: false, dzInvalidReason: null, dzConfigChanged: false };
     case 'DZ_INVALIDATED':
       // outra gravação substituiu o arquivo: o prompt copiável antigo deixa de ser oferecido como atual
-      return a.key !== state.key || state.dropzone.status === 'idle' || state.dropzone.status === 'saving' ? state : { ...state, dropzone: { status: 'idle' }, dzExternalChange: true, copied: state.copied === 'prompt' ? 'none' : state.copied };
+      return a.key !== state.key || state.dropzone.status === 'idle' || state.dropzone.status === 'saving' ? state : { ...state, dropzone: { status: 'idle' }, dzExternalChange: true, dzInvalidReason: a.reason ?? 'replaced', copied: state.copied === 'prompt' ? 'none' : state.copied };
     case 'DZ_SAVED':
       // Gravação confirmada → 2º gesto: focar "Copiar só o prompt".
       return a.key !== state.key ? state : { ...state, dropzone: { status: 'saved', result: a.result }, focusRequest: { id: ++focusSeq, target: 'copyPrompt' } };

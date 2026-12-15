@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { ingestHandoff } from '../../core/ingest.js';
+import { ingestCore } from '../../core/ingest.js';
 import { loadProject } from '../../core/project.js';
 import { readTask } from '../../core/task.js';
 import { HttpError } from '../http.js';
@@ -12,7 +12,7 @@ export function register(router, app) {
   const replay = new Map(); // `${slug}:${sha}` -> { at, result }
 
   // Ingestão autoritativa (D-002): valida, grava, numera D-NEW e avança — tudo no core, sob .lock.
-  router.add('POST', '/api/projects/:slug/ingest', ({ params, root, body }) => {
+  router.add('POST', '/api/projects/:slug/ingest', async ({ params, root, body }) => {
     const text = body.text;
     if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'bad_args', 'Campo "text" obrigatório.');
     const project = loadProject(root);
@@ -33,7 +33,8 @@ export function register(router, app) {
     if (inflight.has(params.slug)) throw new HttpError(409, 'busy', 'Já existe uma ingestão em andamento neste projeto.');
     inflight.add(params.slug);
     try {
-      const r = ingestHandoff(root, text, { dryRun: body.dry_run === true });
+      // D-094: ingestCore sem lock; a rota segura .ai-pipeline/.lock de forma assíncrona (a validação em dry_run não escreve).
+      const r = body.dry_run === true ? ingestCore(root, text, { dryRun: true }) : await app.locked(root, () => ingestCore(root, text));
       const prev = replay.get(key);
       // Resposta perdida: o mesmo texto já foi gravado e a etapa avançou -> devolve o resultado, sem reescrever.
       if (!r.ok && prev && Date.now() - prev.at < REPLAY_TTL_MS && r.errors.some((e) => e.code === 'wrong_stage')) return { ...prev.result, replayed: true };

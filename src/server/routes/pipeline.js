@@ -39,11 +39,11 @@ export function register(router, app) {
   });
 
   // Salvar é explícito. Tarefas abertas mantêm o snapshot da versão antiga (D-011); informamos quais.
-  router.add('PUT', '/api/projects/:slug/pipeline', ({ params, root, body }) => {
+  router.add('PUT', '/api/projects/:slug/pipeline', async ({ params, root, body }) => {
     const project = loadProject(root);
     const errors = checkPipeline(body.pipeline ?? {}, project);
     if (errors.length) throw new HttpError(422, 'invalid_pipeline', 'Pipeline inválida.', { errors });
-    const saved = app.locked(root, () => savePipeline(root, body.pipeline, project));
+    const saved = await app.locked(root, () => savePipeline(root, body.pipeline, project));
     const keepOld = listTasks(root)
       .filter((t) => t.status === 'open' && readTask(root, t.id).data.pipeline_version < saved.version)
       .map((t) => ({ id: t.id, pipeline_version: readTask(root, t.id).data.pipeline_version }));
@@ -68,9 +68,9 @@ export function register(router, app) {
       outdated: contractOutdated(project, pipeline),
     };
   });
-  router.add('POST', '/api/projects/:slug/contract/regenerate', ({ root }) => {
+  router.add('POST', '/api/projects/:slug/contract/regenerate', async ({ root }) => {
     const pipeline = loadPipeline(root);
-    const text = app.locked(root, () => writeContract(root, pipeline));
+    const text = await app.locked(root, () => writeContract(root, pipeline));
     return { text, version: pipeline.version, pipeline_version: pipeline.version, outdated: false };
   });
 }

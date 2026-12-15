@@ -5,10 +5,10 @@ import { registerProject } from '../src/core/registry.js';
 import { makeProject, tmpDir, rm } from './helpers.js';
 
 /** Hub real em porta efêmera, com AIHUB_HOME isolado. */
-export async function startHub({ staticDir = null } = {}) {
+export async function startHub({ staticDir = null, launch } = {}) {
   const home = tmpDir('aihub-home-');
   const env = { ...process.env, AIHUB_HOME: home, AIHUB_ALLOWED_ORIGINS: '' };
-  const hub = createHub({ env, port: 0, staticDir, debounceMs: 30 });
+  const hub = createHub({ env, port: 0, staticDir, debounceMs: 30, launch });
   await hub.listen();
   const base = hub.url;
   const api = async (method, url, body, headers = {}) => {

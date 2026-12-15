@@ -27,8 +27,15 @@ const CHIP: Partial<Record<CardMode, { tone: 'success' | 'warning' | 'info'; tex
   awaiting: { tone: 'info', text: '⏳ Aguardando retorno' },
 };
 
+const DZ_REASON = {
+  replaced: 'Outra gravação substituiu o arquivo.',
+  missing: 'O arquivo da Dropzone não existe mais.',
+  modified: 'O arquivo foi modificado fora do Hub; a origem não pode ser confirmada.',
+  stale: 'O arquivo agora pertence a outra tarefa, etapa ou pasta.',
+} as const;
+
 /** Card de chat: pronto / acima do limite (Dropzone) / aguardando retorno. */
-export function ReadyCard({ ctrl, ws, mode, refs, pasteHint, onMakePermanent }: { ctrl: Ctrl; ws: Workspace; mode: CardMode; refs: Refs; pasteHint: boolean; onMakePermanent: (p: PermanentProposal) => void }) {
+export function ReadyCard({ ctrl, ws, mode, refs, pasteHint, onMakePermanent, onShowDropzone }: { ctrl: Ctrl; ws: Workspace; mode: CardMode; refs: Refs; pasteHint: boolean; onMakePermanent: (p: PermanentProposal) => void; onShowDropzone: () => void }) {
   const { state } = ctrl;
   const stage = ws.stage!;
   const pack = state.pack.data;
@@ -86,6 +93,8 @@ export function ReadyCard({ ctrl, ws, mode, refs, pasteHint, onMakePermanent }: 
               <Notice tone="success" title="Pacote gravado">
                 <span className="break-anywhere font-mono text-xs">{dz.result.path}</span>
                 <span className="mt-1 block text-xs">Anexe este arquivo na conversa do {TOOL_LABEL[stage.tool]} e, em seguida, cole o prompt.</span>
+                {/* secundária: não compete com "Copiar só o prompt" e não altera o estado de cópia */}
+                <span className="mt-2 block"><Button onClick={onShowDropzone}>Mostrar na pasta</Button></span>
               </Notice>
               {dz.status === 'copy_error' && (
                 <Notice tone="danger" title="Não foi possível copiar o prompt">
@@ -100,7 +109,7 @@ export function ReadyCard({ ctrl, ws, mode, refs, pasteHint, onMakePermanent }: 
           ) : (
             <>
               {state.dzExternalChange && dz.status === 'idle' && (
-                <Notice tone="warning" title="A Dropzone foi alterada">Outra gravação substituiu o arquivo. O prompt anterior não vale mais; grave de novo para copiar um prompt atual.</Notice>
+                <Notice tone="warning" title="A Dropzone foi alterada">{DZ_REASON[state.dzInvalidReason ?? 'replaced']} O prompt anterior não vale mais; grave de novo para copiar um prompt atual.</Notice>
               )}
               {dz.status === 'save_error' && <Notice tone="danger" title="Falha ao gravar na Dropzone">{dz.message}</Notice>}
               {state.dzConfigChanged && dz.status === 'idle' && (

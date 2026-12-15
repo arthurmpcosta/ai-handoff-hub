@@ -6,7 +6,7 @@
 - AI Handoff Hub (`ai-handoff-hub`)
 
 ## Tarefa ativa
-- T-003 — T-003 — Controle de Contexto e Perfis (done)
+- T-004 — Polimento Operacional e Higiene (done)
 - Pipeline: v1
 - Último handoff: 005-implementacao-claude-code.md
 

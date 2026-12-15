@@ -237,7 +237,7 @@ test('D-070: a nota de anexo fica no topo do prompt, mesmo com template sem {{st
   } finally { rm(root); }
 });
 
-test('D-066/D-076: Dropzone usa os mesmos filtros do pacote e não cria sidecar', () => {
+test('D-066/D-076: Dropzone usa os mesmos filtros do pacote; metadados só fora do repositório (D-092)', () => {
   const root = makeProject({ files: { 'src/a.js': 'a'.repeat(400), 'src/b.js': 'b'.repeat(400) } });
   const env = withHome();
   try {
@@ -248,7 +248,9 @@ test('D-066/D-076: Dropzone usa os mesmos filtros do pacote e não cria sidecar'
     assert.equal(r.files, 1);
     assert.equal(r.excluded, 1);
     assert.match(r.prompt, /^> O contexto completo/);
-    assert.deepEqual(fs.readdirSync(path.dirname(r.path)), ['demo.md'], 'só o arquivo da Dropzone');
+    assert.deepEqual(fs.readdirSync(path.dirname(r.path)).sort(), ['demo.md', 'demo.meta.json'], 'D-092: .md + .meta.json globais');
+    assert.equal(r.meta.excluded_count, 1);
+    assert.deepEqual(fs.readdirSync(root).filter((n) => /meta|dropzone/i.test(n)), [], 'nada de sidecar dentro do repositório');
     assert.equal(buildPack(root, { excludeFiles: ['src/a.js'] }).tokens, r.tokens.full);
   } finally { rm(root); rm(env.AIHUB_HOME); }
 });

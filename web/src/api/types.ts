@@ -111,6 +111,9 @@ export interface DropzoneResult {
   prompt: string;
   tokens: { full: number; prompt: number };
   stage: string;
+  /** Metadados gravados depois do .md (D-092). null/ausente = o sidecar não foi gravado. */
+  meta?: DropzoneMeta | null;
+  metaError?: string | null;
 }
 
 /* ---- Perfis, presets de stack e templates (T-003) ---- */
@@ -165,6 +168,10 @@ export interface ProjectListItem {
   path: string;
   last_access: string;
   available: boolean;
+  /** Só quando indisponível: 'missing' = pasta sem .ai-pipeline/project.json; 'invalid' = configuração ilegível (nunca candidata a prune). */
+  unavailable_reason?: 'missing' | 'invalid';
+  /** Confirmado pelo servidor (D-090). Nunca deduzir de `available:false`. */
+  prune_candidate?: boolean;
   active_task: { id: string; title: string } | null;
 }
 
@@ -183,3 +190,30 @@ export interface ValidatePathResult {
   already_initialized?: boolean;
   suggested: { name: string; slug: string } | null;
 }
+
+/* ----- T-004 ----- */
+export type OpenInTarget = 'folder' | 'dropzone' | 'vscode';
+export interface GitChange { code: string; path: string; orig_path: string | null; secret_like: boolean }
+export interface GitStatusResult {
+  available: boolean;
+  branch: string | null;
+  detached?: boolean;
+  upstream: string | null;
+  ahead: number | null;
+  behind: number | null;
+  total: number | null;
+  changes: GitChange[];
+  truncated: boolean;
+  error: string | null;
+}
+export interface DropzoneMeta {
+  project_path: string; task: string; stage: string; profile: string; excluded_count: number; include_diff: boolean;
+  saved_at: string; bytes: number; sha256: string;
+}
+/** GET /dropzone (D-093/D-103). `meta:null` com `exists:true` = arquivo legado ou de origem não confirmável. */
+export interface DropzoneStatusResult {
+  path: string; exists: boolean; bytes: number | null; meta: DropzoneMeta | null;
+  modified_externally: boolean; stale: boolean; current: { task: string | null; stage: string | null } | null;
+}
+export interface RegistryEntry { slug: string; name: string; path: string }
+export interface PruneResult { dry_run: boolean; candidates?: RegistryEntry[]; removed?: RegistryEntry[]; skipped?: RegistryEntry[]; still_candidates?: RegistryEntry[] }

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
 import type { Workspace } from '../../api/types';
 import { IconButton } from '../../components/ui/Button';
+import { ActionMenu } from '../../components/ui/ActionMenu';
 import { Kbd } from '../../components/ui/misc';
 import type { ThemePref } from '../../hooks/useTheme';
 
@@ -15,51 +15,31 @@ export function ThemeToggle({ pref, onCycle }: { pref: ThemePref; onCycle: () =>
   );
 }
 
-/** Menu discreto da tarefa em foco (D-049): só "Encerrar tarefa", sem competir com o CTA principal. */
-function TaskMenu({ onClose, disabled }: { onClose: () => void; disabled?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('mousedown', away);
-    return () => document.removeEventListener('mousedown', away);
-  }, [open]);
-  return (
-    <div ref={wrap} className="relative shrink-0" onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
-      <IconButton ref={trigger} label="Ações da tarefa" aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}>
-        <span aria-hidden="true" className="text-lg">⋯</span>
-      </IconButton>
-      {open && (
-        <div role="menu" aria-label="Ações da tarefa" className="absolute right-0 z-20 mt-1 min-w-48 rounded-md border border-line bg-surface p-1 shadow-lg">
-          <button
-            type="button"
-            role="menuitem"
-            autoFocus
-            className="flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm hover:bg-raised"
-            onClick={() => { setOpen(false); onClose(); }}
-          >
-            Encerrar tarefa
-          </button>
-        </div>
-      )}
-    </div>
-  );
+/** Resumo do git para o cabeçalho (D-106): árvore de trabalho e sincronização são dimensões distintas; desconhecido nunca vira zero. */
+export function gitSummary(g: Workspace['git']): string | null {
+  if (!g.available) return null;
+  const parts = [`git: ${g.branch ?? 'sem branch'}`];
+  const dirty = g.changed_files;
+  const toPush = g.ahead != null && g.ahead > 0 ? g.ahead : null;
+  if (dirty === 0) parts.push('Sem alterações');
+  else if (dirty != null) parts.push(toPush ? `${dirty} alterado(s)` : `${dirty} arquivo(s) alterado(s)`);
+  if (toPush) parts.push(dirty != null && dirty > 0 ? `${toPush} a enviar` : `${toPush} commit(s) a enviar`);
+  else if (g.upstream == null) parts.push('Sem upstream'); // sem upstream não é "sincronizado"; ahead=0 sozinho também não autoriza essa afirmação
+  return parts.join(' · ');
 }
 
 /** Marca + projeto + tarefa + git, em no máximo duas linhas de contexto. */
-export function WorkspaceHeader({ ws, themePref, onCycleTheme, onOpenSwitcher, onCloseTask, busy }: {
+export function WorkspaceHeader({ ws, themePref, onCycleTheme, onOpenSwitcher, onCloseTask, onOpenIn, onOpenGit, busy }: {
   ws: Workspace; themePref: ThemePref; onCycleTheme: () => void; onOpenSwitcher: () => void;
   /** Encerrar a tarefa em foco (só para tarefa aberta). */
   onCloseTask?: () => void;
+  /** Ações locais do projeto (D-105): pasta e editor. Secundárias, não mudam tarefa nem etapa. */
+  onOpenIn?: (target: 'folder' | 'vscode') => void;
+  onOpenGit?: () => void;
   /** Operação de contexto em voo: seletor e menu ficam indisponíveis. */
   busy?: boolean;
 }) {
-  const g = ws.git;
-  const gitText = g.available
-    ? [`git: ${g.branch ?? 'sem branch'}`, g.ahead === 0 ? 'Sincronizado' : g.ahead != null && g.ahead > 0 ? `${g.ahead} commit(s) não enviado(s)` : null].filter(Boolean).join(' · ')
-    : null;
+  const gitText = gitSummary(ws.git);
   return (
     <header className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
@@ -81,15 +61,34 @@ export function WorkspaceHeader({ ws, themePref, onCycleTheme, onOpenSwitcher, o
           <span className="truncate">{ws.project.name}</span>
           <span aria-hidden="true">▾</span>
         </button>
-        <span className="flex shrink-0 items-center gap-1 text-xs text-muted" aria-hidden="true"><Kbd>Ctrl K</Kbd></span>
+        <span className="flex shrink-0 items-center gap-1">
+          {/* Só a dica visual some em largura estreita; o atalho Ctrl+K continua funcionando (D-105). */}
+          <span className="hidden items-center text-xs text-muted min-[420px]:flex" aria-hidden="true"><Kbd>Ctrl K</Kbd></span>
+          {onOpenIn && (
+            <ActionMenu
+              label="Ações do projeto"
+              actions={[
+                { id: 'folder', label: 'Abrir pasta', onSelect: () => onOpenIn('folder') },
+                { id: 'vscode', label: 'Abrir no VS Code', onSelect: () => onOpenIn('vscode') },
+              ]}
+            />
+          )}
+        </span>
       </div>
       <div className="flex items-center justify-between gap-1">
         <p className="min-w-0 truncate px-2 text-sm text-muted" title={ws.task ? `${ws.task.id} · ${ws.task.title}` : undefined}>
           {ws.task ? `${ws.task.id} · ${ws.task.title}` : 'Nenhuma tarefa em foco'}
         </p>
-        {ws.task?.status === 'open' && onCloseTask && <TaskMenu onClose={onCloseTask} disabled={busy} />}
+        {ws.task?.status === 'open' && onCloseTask && <ActionMenu label="Ações da tarefa" actions={[{ id: 'close', label: 'Encerrar tarefa', onSelect: onCloseTask }]} disabled={busy} />}
       </div>
-      {gitText && <p className="truncate px-2 text-xs text-muted">{gitText}</p>}
+      {gitText && (
+        onOpenGit ? (
+          <button type="button" aria-label="Ver status do Git" onClick={onOpenGit} title={gitText} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-xs text-muted hover:bg-raised">
+            <span className="truncate">{gitText}</span>
+            <span aria-hidden="true">›</span>
+          </button>
+        ) : <p className="truncate px-2 text-xs text-muted">{gitText}</p>
+      )}
     </header>
   );
 }

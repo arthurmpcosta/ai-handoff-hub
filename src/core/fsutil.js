@@ -74,3 +74,59 @@ export function withLock(lockFile, fn, { timeoutMs = Number(process.env.AIHUB_LO
     fs.rmSync(lockFile, { force: true });
   }
 }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const queues = new Map(); // caminho normalizado do lock -> fim da fila (D-095)
+const queueKey = (lockFile) => {
+  const p = path.resolve(lockFile);
+  return process.platform === 'win32' ? p.toLowerCase() : p;
+};
+
+/**
+ * Versão assíncrona do lock (D-088/D-095): NUNCA usa Atomics.wait, então o event loop do servidor segue livre (SSE, /api/health,
+ * outros projetos) enquanto espera. Primeiro uma fila em memória por caminho de lock (serializa as requisições do próprio
+ * processo, na ordem de chegada), depois o arquivo .lock (coordena com a CLI e outros processos), com expiração de órfão em 30 s.
+ * O prazo (~5 s, contado desde a chamada) esgotado vira AihubError 'locked' (409). A liberação é sempre em finally.
+ * Reutilizável para .ai-pipeline/.lock e ~/.ai-hub/.registry.lock. `fn` pode ser síncrona ou assíncrona.
+ */
+export async function withLockAsync(lockFile, fn, { timeoutMs = Number(process.env.AIHUB_LOCK_TIMEOUT_MS) || 5000, message } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  const key = queueKey(lockFile);
+  const prev = queues.get(key) ?? Promise.resolve();
+  let release;
+  const mine = new Promise((r) => { release = r; });
+  queues.set(key, mine);
+  const done = () => { release(); if (queues.get(key) === mine) queues.delete(key); };
+  const busy = () => new AihubError(message ?? 'Outra operação está utilizando este projeto. Tente novamente quando ela terminar.', 'locked');
+  let held = false;
+  try {
+    // 1) fila em memória, com o mesmo prazo
+    let timer;
+    const timedOut = await Promise.race([
+      prev.then(() => false),
+      new Promise((r) => { timer = setTimeout(() => r(true), Math.max(0, deadline - Date.now())); }),
+    ]);
+    clearTimeout(timer);
+    if (timedOut) throw busy();
+    // 2) arquivo .lock (outros processos)
+    fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+    for (;;) {
+      try {
+        fs.closeSync(fs.openSync(lockFile, 'wx'));
+        held = true;
+        break;
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+        try {
+          if (Date.now() - fs.statSync(lockFile).mtimeMs > 30000) { fs.rmSync(lockFile, { force: true }); continue; }
+        } catch { /* outro processo liberou */ }
+        if (Date.now() >= deadline) throw busy();
+        await sleep(25);
+      }
+    }
+    return await fn();
+  } finally {
+    if (held) fs.rmSync(lockFile, { force: true });
+    done();
+  }
+}

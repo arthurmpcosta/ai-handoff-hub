@@ -1,8 +1,7 @@
 import { buildPack } from '../../core/packer.js';
-import { saveToDropzone } from '../../core/dropzone.js';
+import { saveToDropzone, dropzoneStatus } from '../../core/dropzone.js';
 import { loadProject } from '../../core/project.js';
 import { dropzonePath } from '../../core/dropzone.js';
-import { exists } from '../../core/fsutil.js';
 import { HttpError } from '../http.js';
 
 // Filtros efêmeros do Raio-X (D-056): `exclude_files` (lista de caminhos relativos) e `include_diff`
@@ -47,12 +46,10 @@ export function register(router, app) {
   // Dropzone: grava o pacote completo e devolve só o prompt (+ caminho real). Não copia nada.
   router.add('POST', '/api/projects/:slug/dropzone', ({ root, body, params }) => {
     const r = saveToDropzone(root, { profile: body.profile, ...filters(body) }, app.env);
-    app.sse.broadcast(params.slug, 'dropzone', { path: r.path, stage: r.stage, task: r.taskId });
+    app.sse.broadcast(params.slug, 'dropzone', { path: r.path, stage: r.stage, task: r.taskId, sha256: r.meta?.sha256 ?? null, saved_at: r.meta?.saved_at ?? null });
     return { status: 201, body: { project: params.slug, task: r.taskId, ...r } };
   });
 
-  router.add('GET', '/api/projects/:slug/dropzone', ({ params }) => {
-    const p = dropzonePath(params.slug, app.env);
-    return { path: p, exists: exists(p) };
-  });
+  // Estado real do arquivo + metadados (D-093/D-103); o sha256 só é calculado aqui, nunca no Workspace.
+  router.add('GET', '/api/projects/:slug/dropzone', ({ root }) => dropzoneStatus(root, app.env));
 }

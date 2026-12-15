@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PIPELINE_DIR, pipelinePath } from '../../core/paths.js';
 import { exists } from '../../core/fsutil.js';
-import { listProjects, registerProject, touchProject, findProject, loadRegistry } from '../../core/registry.js';
+import { listProjects, registerProjectAsync, touchProjectAsync, unregisterProjectAsync, pruneProjectsAsync, pruneCandidates, findProject, loadRegistry } from '../../core/registry.js';
 import { loadProject, slugify } from '../../core/project.js';
 import { scaffoldProject, DEFAULT_PROFILES } from '../../core/scaffold.js';
 import { loadPipeline, loadPreset } from '../../core/pipeline.js';
@@ -67,13 +67,14 @@ export function register(router, app) {
   router.add('GET', '/api/projects', () => {
     const projects = listProjects(env).map((p) => {
       const base = { slug: p.slug, name: p.name, path: p.path, last_access: p.last_access };
-      if (!hasProject(p.path)) return { ...base, available: false, active_task: null };
+      // `unavailable_reason` distingue pasta ausente (candidata a prune, D-090) de configuração inválida (nunca é candidata).
+      if (!hasProject(p.path)) return { ...base, available: false, unavailable_reason: 'missing', prune_candidate: true, active_task: null };
       try {
         const proj = loadProject(p.path);
         const t = listTasks(p.path).find((x) => x.active);
         return { ...base, available: true, active_task: t ? { id: t.id, title: t.title } : null, name: proj.name };
       } catch {
-        return { ...base, available: false, active_task: null };
+        return { ...base, available: false, unavailable_reason: 'invalid', prune_candidate: false, active_task: null };
       }
     });
     return { projects, last: projects.find((p) => p.available)?.slug ?? null };
@@ -83,27 +84,52 @@ export function register(router, app) {
   router.add('GET', '/api/projects/:slug/workspace', ({ root }) => buildWorkspace(root, { terminal: app.terminal }));
 
   // Abrir = marcar como recente (e devolver o retrato do Workspace).
-  router.add('POST', '/api/projects/:slug/open', ({ params, root }) => {
-    touchProject(params.slug, env);
+  router.add('POST', '/api/projects/:slug/open', async ({ params, root }) => {
+    await touchProjectAsync(params.slug, env);
     return buildWorkspace(root, { terminal: app.terminal });
   });
 
   // Abrir pasta existente: só registra se já houver .ai-pipeline/ (002 §5.2); senão, o Wizard.
-  router.add('POST', '/api/projects/register', ({ body }) => {
+  router.add('POST', '/api/projects/register', async ({ body }) => {
     const p = absDir(body.path);
     if (!hasProject(p)) {
       throw new HttpError(409, 'needs_wizard', 'A pasta não tem .ai-pipeline/. Crie o projeto pelo assistente.', { suggested: { name: path.basename(p), slug: slugify(path.basename(p)) } });
     }
     const proj = loadProject(p);
-    const entry = registerProject({ slug: proj.slug, name: proj.name, path: p }, env);
+    const entry = await registerProjectAsync({ slug: proj.slug, name: proj.name, path: p }, env);
     app.sse.broadcast('*', 'projects', { slug: proj.slug });
     return { project: entry };
+  });
+
+  // Higiene do registro (D-086/D-089/D-090/D-091/D-102): só ~/.ai-hub/projects.json muda; nada do projeto ou da Dropzone é apagado.
+  router.add('POST', '/api/projects/prune', async ({ body }) => {
+    const toView = (p) => ({ slug: p.slug, name: p.name, path: p.path });
+    // Prévia autoritativa: sem aplicar. A UI mostra a lista nominal e devolve exatamente o conjunto confirmado em `slugs`.
+    if (body.dry_run === true || body.slugs === undefined) return { dry_run: true, candidates: pruneCandidates(env).map(toView) };
+    if (!Array.isArray(body.slugs) || body.slugs.some((x) => typeof x !== 'string')) throw new HttpError(400, 'bad_args', '`slugs` deve ser uma lista de strings.');
+    const { removed, skipped } = await pruneProjectsAsync(env, body.slugs);
+    for (const p of removed) {
+      app.watchers.unwatch(p.slug);
+      app.sse.drop(p.slug);
+    }
+    if (removed.length) app.sse.broadcast('*', 'projects', { removed: removed.map((p) => p.slug) });
+    return { dry_run: false, removed: removed.map(toView), skipped: skipped.map(toView), still_candidates: pruneCandidates(env).map(toView) };
+  });
+
+  router.add('DELETE', '/api/projects/:slug', async ({ params }) => {
+    const entry = await unregisterProjectAsync(params.slug, env);
+    if (!entry) throw new HttpError(404, 'unknown_project', `Projeto "${params.slug}" não encontrado.`);
+    app.watchers.unwatch(params.slug);
+    app.sse.broadcast(params.slug, 'removed', { slug: params.slug });
+    app.sse.drop(params.slug);
+    app.sse.broadcast('*', 'projects', { removed: [params.slug] });
+    return { removed: { slug: entry.slug, name: entry.name, path: entry.path }, files_preserved: true };
   });
 
   router.add('POST', '/api/projects/validate', ({ body }) => validateProjectPath(body.path, body.slug, env));
 
   // Wizard, passo 4: cria .ai-pipeline/ e registra. Pipeline: objeto, preset ou duplicada de outro projeto.
-  router.add('POST', '/api/projects', ({ body }) => {
+  router.add('POST', '/api/projects', async ({ body }) => {
     const check = validateProjectPath(body.path, body.slug, env);
     if (!check.ok) throw new HttpError(422, 'invalid_project', 'Dados do projeto inválidos.', { errors: check.errors });
     const root = absDir(body.path);
@@ -122,7 +148,7 @@ export function register(router, app) {
       profiles: body.profiles ?? DEFAULT_PROFILES,
       claudeMd: body.claude_md === true, // D-024: só com autorização explícita
     });
-    const entry = registerProject({ slug: r.slug, name: r.name, path: root }, env);
+    const entry = await registerProjectAsync({ slug: r.slug, name: r.name, path: root }, env);
     app.sse.broadcast('*', 'projects', { slug: r.slug });
     return { status: 201, body: { project: entry, created: r.created, skipped: r.skipped, claude_md: r.claudeMd, contract: fs.readFileSync(pipelinePath(root, 'CONTRACT.md'), 'utf8') } };
   });

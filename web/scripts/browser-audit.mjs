@@ -21,7 +21,7 @@ for (const w of [360, 400, 480, 768, 1024, 1440]) {
   const { ctx, page } = await mk(w, 800);
   const probs = [];
   const check = async (name) => { const o = await overflow(page); if (o.sw > o.cw || o.bw > o.cw) probs.push(`${name}: sw=${o.sw} cw=${o.cw}`); };
-  await page.goto(BASE + '/'); await page.getByRole('listbox').waitFor(); await check('picker');
+  await page.goto(BASE + '/'); await page.getByRole('list', { name: 'Projetos recentes' }).waitFor(); await check('picker');
   await page.goto(BASE + '/?project=audit'); await page.getByRole('region', { name: 'Ação da etapa' }).waitFor(); await page.getByRole('button', { name: /^Copiar pacote/ }).waitFor(); await check('workspace');
   const pipeBtn = page.getByRole('button', { name: 'Pipeline' }).first(); await pipeBtn.click(); await page.getByRole('dialog', { name: /Editar pipeline/ }).waitFor();
   await page.getByRole('button', { name: /^01\s*Prévia/ }).click(); await check('editor-expandido');
@@ -75,7 +75,7 @@ const contrastJs = () => {
 for (const scheme of ['light', 'dark']) for (const dis of ['system']) {
   const { ctx, page } = await mk(400, 900, { colorScheme: scheme });
   const res = {};
-  for (const [name, url, wait] of [['picker', '/', () => page.getByRole('listbox').waitFor()], ['workspace', '/?project=audit', () => page.getByRole('button', { name: /^Copiar pacote/ }).waitFor()]]) {
+  for (const [name, url, wait] of [['picker', '/', () => page.getByRole('list', { name: 'Projetos recentes' }).waitFor()], ['workspace', '/?project=audit', () => page.getByRole('button', { name: /^Copiar pacote/ }).waitFor()]]) {
     await page.goto(BASE + url); await wait(); await page.waitForTimeout(200);
     res[name] = await page.evaluate(contrastJs);
   }

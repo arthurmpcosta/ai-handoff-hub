@@ -49,7 +49,7 @@ A raiz mostra o seletor de projetos (último pré-selecionado, Enter abre); `?pr
 
 ## Comandos
 
-`aihub --help`. Principais: `init`, `open`, `serve`, `pack` (`--dropzone` grava o pacote em arquivo e copia só o prompt), `ingest`, `task` (`new`, `list`, `switch`, `close`, `reopen`), `stop`, `restart`, `stage`, `state`, `pipeline`, `contract`, `install-commands`, `profiles`, `template`.
+`aihub --help`. Principais: `init`, `open`, `serve`, `pack` (`--dropzone` grava o pacote em arquivo e copia só o prompt), `ingest`, `task` (`new`, `list`, `switch`, `close`, `reopen`), `projects` (`list`, `remove`, `prune`), `stop`, `restart`, `stage`, `state`, `pipeline`, `contract`, `install-commands`, `profiles`, `template`.
 
 ## Controle de contexto e perfis (T-003)
 
@@ -58,6 +58,15 @@ A raiz mostra o seletor de projetos (último pré-selecionado, Enter abre); `?pr
 - **CLI:** `aihub pack --xray` (só relatório, sem copiar/gravar), `--exclude-file <caminho>` (repetível), `--no-diff`; `aihub profiles list|show|edit|presets|apply-stack <preset> [--replace]`; `aihub template list|vars|show|edit|reset <etapa>`; `aihub init --stack web-ts|unity-csharp|node-backend|generico`.
 - **API:** `POST /api/projects/:slug/pack` e `/dropzone` aceitam `exclude_files` (lista de caminhos) e `include_diff: false` (não é possível ligar o diff se o perfil o desliga). A resposta traz `breakdown`, `omitted`, `excluded`, `unknown_excludes`. Perfis: `GET/PUT /profiles` (PUT exige `base_sha256`); templates: `GET/PUT /templates/:etapa`, `POST /templates/:etapa/reset` (exigem `base_sha256`; conflito 409 devolve o conteúdo do disco).
 - **Varredura:** o pacote não percorre pastas pesadas (`node_modules`, `dist`, `build`, `.git`…) a menos que um `include` aponte explicitamente para elas; segredos são sempre excluídos. O diff do pacote ignora `.ai-pipeline/`.
+
+## Higiene operacional (T-004)
+
+- **Registro de projetos** (`~/.ai-hub/projects.json`): `aihub projects list|remove <slug>|prune [--yes]`. Remover/limpar altera **somente** o registro; nunca apaga a pasta do projeto, `.ai-pipeline/`, handoffs ou a Dropzone. `prune` sem `--yes` só lista; só entram entradas cuja pasta **não tem** `.ai-pipeline/project.json` (um `project.json` inválido não conta como remoção). No dashboard: menu "Ações" de cada projeto no Picker (Remover da lista) e "Limpar indisponíveis (N)" com confirmação nominal. Reabrir a pasta recadastra o projeto. A escrita do registro é serializada por `~/.ai-hub/.registry.lock`.
+- **Dropzone persistente:** cada gravação escreve `~/.ai-hub/dropzone/<slug>.meta.json` (tarefa, etapa, perfil, exclusões, diff, `saved_at`, `bytes`, `sha256`) depois do `.md`. `GET /api/projects/:slug/dropzone` cruza metadados e arquivo real: **verificado**, **defasado** (outra tarefa/etapa/pasta), **modificado externamente** (hash diferente) ou **legado** (sem metadados). O estado sobrevive a F5/reinício do servidor; prompt, filtros e "aguardando" nunca são restaurados. "Verificado" confirma origem e integridade do arquivo, não que o conteúdo seja igual ao pacote que seria montado agora.
+- **Status do Git:** `GET /api/projects/:slug/git` (assíncrono, `git status --porcelain=v1 -z -b`, total real, até 100 mudanças, `truncated`, `secret_like`). O cabeçalho mostra "Sem alterações", "N arquivo(s) alterado(s)", "N a enviar" ou "Sem upstream" — nunca "Sincronizado". "A receber" reflete o último `fetch`. Somente leitura.
+- **Abrir pasta / VS Code:** `POST /api/projects/:slug/open-in` com `{"target":"folder|dropzone|vscode"}`; o caminho é resolvido no servidor. Sem shell, sem janela de console (`windowsHide`). Editor: `~/.ai-hub/settings.json` com `{"editor": ["C:\\...\\Code.exe", "--arg"]}` (argv; `.cmd/.bat` são recusados); sem configuração, tenta caminhos fixos do VS Code no Windows, `where code`, `open -a` (macOS) e `code` (Linux). Falha → 422 `tool_unavailable` ou `bad_editor_config`.
+- **Concorrência:** rotas do servidor não bloqueiam o event loop; o lock da pipeline é assíncrono (`409 locked` após ~5 s; ingestão mantém `409 busy` imediato). A CLI continua com lock síncrono.
+- Chamadas `DELETE` exigem corpo JSON (`{}`) por causa da defesa CSRF do servidor.
 
 ## Desenvolvimento e testes
 
