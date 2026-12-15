@@ -28,7 +28,10 @@ const MAX_DIFF = 200_000;
 export function workingDiff(root) {
   if (!isRepo(root)) return null;
   const hasHead = git(root, ['rev-parse', '--verify', 'HEAD']) != null;
-  const raw = (hasHead ? git(root, ['diff', 'HEAD']) : `${git(root, ['diff', '--cached']) ?? ''}${git(root, ['diff']) ?? ''}`) ?? '';
+  // D-064: .ai-pipeline/ fica fora do diff (STATE, DECISIONS e o último handoff já entram nas seções próprias).
+  // Pathspec no array de argumentos, sem shell (revisão Gemini, ponto 5).
+  const scope = ['--', '.', ':(exclude).ai-pipeline'];
+  const raw = (hasHead ? git(root, ['diff', 'HEAD', ...scope]) : `${git(root, ['diff', '--cached', ...scope]) ?? ''}${git(root, ['diff', ...scope]) ?? ''}`) ?? '';
   const chunks = raw.split(/^(?=diff --git )/m).filter(Boolean);
   const kept = chunks.filter((c) => {
     const m = /^diff --git a\/(.+?) b\//.exec(c);

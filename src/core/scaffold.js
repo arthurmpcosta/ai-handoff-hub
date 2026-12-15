@@ -6,6 +6,7 @@ import { checkPipeline, loadPreset } from './pipeline.js';
 import { slugify } from './project.js';
 import { generateContract } from './contract.js';
 import { DECISIONS_HEADER } from './state-writer.js';
+import { resolveTemplatePath } from './templates.js';
 
 const T = (...p) => path.join(TOOL_ROOT, 'templates', ...p);
 export const CLAUDE_MD_BEGIN = '<!-- aihub:begin -->';
@@ -53,7 +54,8 @@ export function scaffoldProject(root, { name, slug, pipeline, profiles = DEFAULT
   put('DECISIONS.md', DECISIONS_HEADER);
   for (const s of pl.stages) {
     const src = exists(T('stages', `${s.id}.md`)) ? T('stages', `${s.id}.md`) : T('stages', 'generico.md');
-    put(s.template.replace(/^\/+/, ''), readText(src));
+    resolveTemplatePath(root, s.template); // D-067: nunca grava fora de .ai-pipeline/templates/
+    put(s.template, readText(src));
   }
 
   let claude = 'skipped';

@@ -1,4 +1,7 @@
 import type { DropzoneResult, IngestRejected, PackResult, Workspace } from '../../api/types';
+import { EMPTY_FILTERS, filtersSig } from './packFilters';
+
+const EMPTY_SIG = filtersSig(EMPTY_FILTERS);
 
 /**
  * Máquina de estados de APRESENTAÇÃO do Workspace (004 §Fluxos/1). Separada dos contratos
@@ -17,7 +20,8 @@ export type DropzoneState =
 
 export interface UiState {
   key: string | null; // projeto|tarefa|etapa|perfil a que o estado pertence
-  pack: { status: 'loading' | 'ready' | 'error'; data: PackResult | null; error?: string };
+  /** `sig`: assinatura dos filtros efêmeros com que `data` foi montado (D-076). Diferente da atual = pacote obsoleto. */
+  pack: { status: 'loading' | 'ready' | 'error'; data: PackResult | null; error?: string; sig?: string };
   copied: 'none' | 'full' | 'prompt';
   copyFailed: boolean; // clipboard negado/indisponível → cópia manual
   submitting: boolean;
@@ -30,6 +34,8 @@ export interface UiState {
   pendingForce: boolean; // o foco pendente veio de uma ação explícita de contexto (criar/reabrir/trocar tarefa)
   /** Outra gravação mudou a Dropzone depois da nossa: o prompt local não vale mais (D-053). */
   dzExternalChange: boolean;
+  /** Os filtros do Raio-X mudaram depois de uma gravação: o arquivo/prompt gravados não correspondem à configuração atual. */
+  dzConfigChanged: boolean;
 }
 
 export const initialState: UiState = {
@@ -46,12 +52,14 @@ export const initialState: UiState = {
   pendingFocus: false,
   pendingForce: false,
   dzExternalChange: false,
+  dzConfigChanged: false,
 };
 
 export type Action =
   | { type: 'KEY_CHANGED'; key: string | null }
   | { type: 'PACK_LOADING'; key: string }
-  | { type: 'PACK_READY'; key: string; data: PackResult }
+  | { type: 'PACK_READY'; key: string; data: PackResult; sig?: string }
+  | { type: 'FILTERS_CHANGED'; key: string }
   | { type: 'PACK_FAILED'; key: string; error: string }
   | { type: 'COPY_RESULT'; key: string; ok: boolean; kind: 'full' | 'prompt' }
   | { type: 'DZ_SAVING'; key: string }
@@ -85,10 +93,18 @@ export function reducer(state: UiState, a: Action): UiState {
       if (a.key === state.key) return state;
       return { ...initialState, key: a.key, pendingFocus: state.pendingFocus, pendingForce: state.pendingForce, focusRequest: state.focusRequest };
     case 'PACK_LOADING':
-      return a.key !== state.key ? state : { ...state, pack: { status: 'loading', data: state.pack.data } };
+      return a.key !== state.key ? state : { ...state, pack: { status: 'loading', data: state.pack.data, sig: state.pack.sig } };
+    case 'FILTERS_CHANGED': {
+      // D-076: o prompt/arquivo da Dropzone e a cópia do prompt pertencem à configuração anterior. O indicador histórico
+      // (D-053) fica no hook; aqui só se invalida o estado operacional.
+      if (a.key !== state.key) return state;
+      const hadDz = state.dropzone.status === 'saved' || state.dropzone.status === 'copied' || state.dropzone.status === 'copy_error';
+      if (!hadDz && state.dropzone.status !== 'save_error') return state;
+      return { ...state, dropzone: { status: 'idle' }, dzConfigChanged: hadDz || state.dzConfigChanged, copied: state.copied === 'prompt' ? 'none' : state.copied };
+    }
     case 'PACK_READY': {
       if (a.key !== state.key) return state; // resposta obsoleta (outra tarefa/perfil/etapa): ignorar
-      const next: UiState = { ...state, pack: { status: 'ready', data: a.data } };
+      const next: UiState = { ...state, pack: { status: 'ready', data: a.data, sig: a.sig ?? EMPTY_SIG } };
       if (state.pendingFocus) {
         const target = a.data.over_limit ? 'dropzone' : 'copy';
         return { ...next, pendingFocus: false, pendingForce: false, focusRequest: { id: ++focusSeq, target, force: state.pendingForce || undefined } };
@@ -101,7 +117,7 @@ export function reducer(state: UiState, a: Action): UiState {
       if (a.key !== state.key) return state;
       return a.ok ? { ...state, copied: a.kind, copyFailed: false } : { ...state, copyFailed: true };
     case 'DZ_SAVING':
-      return a.key !== state.key ? state : { ...state, dropzone: { status: 'saving' }, dzExternalChange: false };
+      return a.key !== state.key ? state : { ...state, dropzone: { status: 'saving' }, dzExternalChange: false, dzConfigChanged: false };
     case 'DZ_INVALIDATED':
       // outra gravação substituiu o arquivo: o prompt copiável antigo deixa de ser oferecido como atual
       return a.key !== state.key || state.dropzone.status === 'idle' || state.dropzone.status === 'saving' ? state : { ...state, dropzone: { status: 'idle' }, dzExternalChange: true, copied: state.copied === 'prompt' ? 'none' : state.copied };

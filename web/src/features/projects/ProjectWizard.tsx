@@ -1,33 +1,20 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import type { ProjectListItem } from '../../api/types';
-import { Button, IconButton } from '../../components/ui/Button';
+import type { ProjectListItem, StackPresetInfo } from '../../api/types';
+import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/Overlay';
 import { Field, Notice, Select, TextInput } from '../../components/ui/misc';
 import { useToast } from '../../components/ui/Toast';
 import { copyText } from '../../lib/clipboard';
 import { slugify } from '../../lib/handoff';
 import { StageList } from '../pipeline/StageList';
+import { ProfilePatternList, PATTERN_HELP } from '../pipeline/ProfilePatternList';
+import { StackPresetPicker } from '../pipeline/StackPresetPicker';
 import { hasErrors, validateDraft, type DraftErrors } from '../pipeline/draft';
 import { FolderBrowser } from './FolderBrowser';
 import { emptyDraft, profilesToPayload, validateProfiles, type ProfileEdit, type WizardDraft } from './wizardDraft';
 
 const STEPS = ['Pasta', 'Pipeline', 'Contexto', 'Resumo'];
-
-function ListEditor({ label, items, onChange }: { label: string; items: string[]; onChange: (v: string[]) => void }) {
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 text-sm font-medium">{label}</legend>
-      {items.map((v, i) => (
-        <div key={i} className="flex items-center gap-2">
-          <TextInput aria-label={`${label} ${i + 1}`} value={v} onChange={(e) => onChange(items.map((x, j) => (j === i ? e.target.value : x)))} />
-          <IconButton label={`Remover ${label.toLowerCase()} ${i + 1}`} onClick={() => onChange(items.filter((_, j) => j !== i))}><span aria-hidden="true">×</span></IconButton>
-        </div>
-      ))}
-      <Button onClick={() => onChange([...items, ''])}>+ Adicionar</Button>
-    </fieldset>
-  );
-}
 
 /** Assistente de 4 passos. Voltar/avançar preserva o rascunho; cancelar com alterações pede confirmação. */
 export function ProjectWizard({ onCancel, onDone }: { onCancel: () => void; onDone: (slug: string) => void }) {
@@ -48,12 +35,16 @@ export function ProjectWizard({ onCancel, onDone }: { onCancel: () => void; onDo
   const [createError, setCreateError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ project: ProjectListItem; contract: string; claude_md: string; created: string[] } | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [stackPresets, setStackPresets] = useState<StackPresetInfo[]>([]);
+  const [profilesEdited, setProfilesEdited] = useState(false);
+  const [pendingStack, setPendingStack] = useState<{ name: string; profiles: import('../../api/types').Profiles } | null>(null);
 
   const set = (patch: Partial<WizardDraft>) => { setD((x) => ({ ...x, ...patch })); setDirty(true); };
   const profileNames = d.profiles.map((p) => p.name.trim());
 
   useEffect(() => {
     api.presets().then((r) => { setPresets(r.presets); if (r.presets[0]) void chooseSource('preset', r.presets[0].name); }).catch(() => {});
+    api.stackPresets().then((r) => setStackPresets(r.presets)).catch(() => {});
     api.projects().then((r) => setProjects(r.projects.filter((p) => p.available))).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -119,7 +110,13 @@ export function ProjectWizard({ onCancel, onDone }: { onCancel: () => void; onDo
 
   const err = (f: string) => pathErrors.find((e) => e.field === f)?.message;
   const requestCancel = () => (dirty && !created ? setConfirmCancel(true) : onCancel());
-  const setProfile = (i: number, patch: Partial<ProfileEdit>) => set({ profiles: d.profiles.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  const setProfile = (i: number, patch: Partial<ProfileEdit>) => { setProfilesEdited(true); set({ profiles: d.profiles.map((p, j) => (j === i ? { ...p, ...patch } : p)) }); };
+  // Preset de stack: só altera o RASCUNHO do assistente (nada vai ao disco antes de "Criar projeto"). Rascunho editado pede confirmação.
+  const applyStackDraft = (profiles: import('../../api/types').Profiles) => {
+    set({ profiles: Object.entries(profiles).map(([name, def]) => ({ name, include: [...def.include], exclude: [...(def.exclude ?? [])], diff: Boolean(def.diff) })) });
+    setProfilesEdited(false);
+    setPendingStack(null);
+  };
 
   return (
     <main className="mx-auto flex w-full max-w-[640px] flex-col gap-4 p-3 lg:p-6">
@@ -169,13 +166,22 @@ export function ProjectWizard({ onCancel, onDone }: { onCancel: () => void; onDo
       {step === 3 && (
         <section className="flex flex-col gap-4" aria-label="Perfis de contexto">
           {profileErrors.length > 0 && <Notice tone="danger" title="Corrija os perfis"><ul className="list-disc pl-5">{profileErrors.map((m, i) => <li key={i}>{m}</li>)}</ul></Notice>}
+          {stackPresets.length > 0 && (
+            <StackPresetPicker
+              presets={stackPresets}
+              noneLabel="Manter os perfis padrão"
+              applyLabel="Usar este preset"
+              loadPreview={async (name) => ({ profiles: (await api.stackPresets()).presets.find((x) => x.name === name)?.profiles ?? {} })}
+              onApply={(name, pv) => (profilesEdited ? setPendingStack({ name, profiles: pv.profiles }) : applyStackDraft(pv.profiles))}
+            />
+          )}
           {d.profiles.map((p, i) => (
             <div key={i} className="flex flex-col gap-3 rounded-md border border-line p-3">
               <Field label="Nome do perfil">{(f) => <TextInput id={f.id} value={p.name} onChange={(e) => setProfile(i, { name: e.target.value })} />}</Field>
-              <ListEditor label="Inclusões" items={p.include} onChange={(v) => setProfile(i, { include: v })} />
-              <ListEditor label="Exclusões" items={p.exclude} onChange={(v) => setProfile(i, { exclude: v })} />
+              <ProfilePatternList label="Inclusões" patterns={p.include} onChange={(v) => setProfile(i, { include: v })} hint={i === 0 ? PATTERN_HELP : undefined} />
+              <ProfilePatternList label="Exclusões" patterns={p.exclude} onChange={(v) => setProfile(i, { exclude: v })} />
               <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={p.diff} onChange={(e) => setProfile(i, { diff: e.target.checked })} />Incluir git diff</label>
-              <Button variant="danger" disabled={d.profiles.length <= 1} onClick={() => set({ profiles: d.profiles.filter((_, j) => j !== i) })}>Remover perfil {p.name}</Button>
+              <Button variant="danger" disabled={d.profiles.length <= 1} onClick={() => { setProfilesEdited(true); set({ profiles: d.profiles.filter((_, j) => j !== i) }); }}>Remover perfil {p.name}</Button>
             </div>
           ))}
           <Button onClick={() => set({ profiles: [...d.profiles, { name: `perfil-${d.profiles.length + 1}`, include: ['src/**'], exclude: [], diff: true }] })}>+ Adicionar perfil</Button>
@@ -223,6 +229,7 @@ export function ProjectWizard({ onCancel, onDone }: { onCancel: () => void; onDo
         </footer>
       )}
       {browsing && <FolderBrowser start={d.path} onClose={() => setBrowsing(false)} onPick={(p) => { set({ path: p }); setBrowsing(false); }} />}
+      {pendingStack && <ConfirmDialog title="Substituir os perfis do rascunho?" message="Você já editou os perfis neste assistente. Aplicar o preset substitui todos eles; nada foi gravado em disco ainda." confirmLabel="Substituir" cancelLabel="Manter os meus" danger onCancel={() => setPendingStack(null)} onConfirm={() => applyStackDraft(pendingStack.profiles)} />}
       {confirmCancel && <ConfirmDialog title="Cancelar assistente?" message="O rascunho do projeto será descartado." confirmLabel="Descartar" cancelLabel="Continuar editando" danger onCancel={() => setConfirmCancel(false)} onConfirm={onCancel} />}
     </main>
   );

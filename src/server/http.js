@@ -14,6 +14,7 @@ const STATUS = {
   slug_collision: 409, task_exists: 409, locked: 409, busy: 409, stale: 409, already_initialized: 409, needs_wizard: 409, project_missing: 409,
   invalid_registry: 422, invalid_project: 422, invalid_pipeline: 422, invalid_task: 422, invalid_state: 422,
   bad_slug: 422, bad_profile: 422, bad_stage: 422, bad_next: 422, bad_args: 400, bad_name: 422, no_active_task: 409, task_closed: 409, no_dir: 422, dropzone_failed: 500,
+  profile_in_use: 409, profile_conflict: 409, profiles_changed: 409, template_conflict: 409, bad_template: 422, bad_profile_def: 422, unknown_stage: 404,
 };
 
 /** Normaliza qualquer erro para { status, error: { code, message, details } }. */

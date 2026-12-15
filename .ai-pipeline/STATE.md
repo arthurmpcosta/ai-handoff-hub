@@ -6,13 +6,16 @@
 - AI Handoff Hub (`ai-handoff-hub`)
 
 ## Tarefa ativa
-- (nenhuma tarefa em foco)
+- T-003 — T-003 — Controle de Contexto e Perfis (done)
+- Pipeline: v1
+- Último handoff: 005-implementacao-claude-code.md
 
 ## Etapa atual → próxima
-- —
+- Atual: (concluída)
+- Próxima: —
 
 ## Próximo passo
-- Criar uma tarefa: `aihub task new "<título>"`.
+- Tarefa encerrada. Abrir outra com `aihub task new` ou `aihub task switch`.
 
 ## Bloqueios
 - (nenhum)

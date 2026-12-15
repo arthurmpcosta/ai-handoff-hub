@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog, Dialog, Drawer } from '../../components/ui/Overlay';
@@ -22,7 +22,9 @@ import { ApiError } from '../../api/client';
 import { DecisionsViewer } from '../history/DecisionsViewer';
 import { TaskHistory } from '../history/TaskHistory';
 import { HandoffViewer } from '../history/HandoffViewer';
-import { PipelineEditor } from '../pipeline/PipelineEditor';
+import { ConfigDrawer, type ConfigTab } from '../pipeline/ConfigDrawer';
+import type { PermanentProposal } from './PackXRay';
+import type { Profile } from '../../api/types';
 
 type Overlay = ResourceKind | 'terminal' | 'git' | null;
 
@@ -38,6 +40,8 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
   const ctrl = useWorkspaceState(slug);
   const { ws, mode } = ctrl;
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const [config, setConfig] = useState<{ tab: ConfigTab; proposal: PermanentProposal | null }>({ tab: 'pipeline', proposal: null });
+  const proposalRef = useRef<PermanentProposal | null>(null);
   const [pasteHint, setPasteHint] = useState(false);
   const [freshContract, setFreshContract] = useState<string | null>(null);
   const wide = useMediaQuery('(min-width: 1024px)');
@@ -117,6 +121,24 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
     }
   };
 
+  // "Tornar permanente" (D-078): abre a aba Perfis com uma PROPOSTA de rascunho; nada é gravado sem confirmação.
+  function openPermanent(p: PermanentProposal) {
+    proposalRef.current = p;
+    setConfig({ tab: 'profiles', proposal: p });
+    setOverlay('pipeline');
+  }
+  const profilesSaved = (info: { profile?: string; def?: Profile }) => {
+    const prop = proposalRef.current;
+    if (prop && info.profile === prop.profile && info.def) {
+      // limpa só o que foi efetivamente incorporado ao perfil salvo; o resto continua como exclusão temporária
+      const excl = new Set(info.def.exclude ?? []);
+      ctrl.dropFilters(prop.items.filter((i) => i.pattern && excl.has(i.pattern)).map((i) => i.path), prop.diffOff && info.def.diff === false);
+      proposalRef.current = null;
+    }
+    ctrl.reload();
+    ctrl.refreshPack(); // perfis são vivos: o pacote preparado precisa ser recalculado
+  };
+
   const copyContract = () => {
     if (!freshContract) return;
     // gesto: copia primeiro; só depois de a cópia resolver pedimos ao servidor para marcar o contrato como atual
@@ -131,7 +153,7 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
       <WorkspaceHeader ws={ws} themePref={themePref} onCycleTheme={onCycleTheme} onOpenSwitcher={onOpenSwitcher} busy={ctrl.contextBusy} onCloseTask={() => { setCloseState({ busy: false, error: null }); setClosing({ id: ws.task!.id, title: ws.task!.title }); }} />
       <PipelineStepper ws={ws} />
       <AlertStrip ws={ws} h={{ contractReady: Boolean(freshContract), onCopyContract: copyContract, onTerminalDetails: () => setOverlay('terminal'), onGitDetails: () => setOverlay('git') }} />
-      <ActionCard ctrl={ctrl} ws={ws} pasteHint={pasteHint} onOpenHistory={() => setOverlay('history')} onCreateTask={createTask} onReopenTask={reopenTask} onOpenSwitcher={onOpenSwitcher} />
+      <ActionCard ctrl={ctrl} ws={ws} pasteHint={pasteHint} onOpenHistory={() => setOverlay('history')} onCreateTask={createTask} onReopenTask={reopenTask} onOpenSwitcher={onOpenSwitcher} onMakePermanent={openPermanent} />
       {!wide && <ResourceShortcuts ws={ws} onOpen={setOverlay} />}
       <ConnectionStatus conn={ctrl.conn} />
       <DropzoneStatus info={ctrl.dzInfo} ws={ws} />
@@ -145,7 +167,7 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
         <aside aria-label="Painel auxiliar" className="flex flex-col gap-4 pt-[52px]">
           <section aria-labelledby="aux-dec"><h2 id="aux-dec" className="mb-2 text-sm font-semibold">Decisões <span className="tabular text-muted">{ws.decisions_count}</span></h2><div className="max-h-72 overflow-y-auto"><DecisionsViewer slug={slug} refreshKey={ws.decisions_count} /></div></section>
           {ws.task && <section aria-labelledby="aux-hist"><h2 id="aux-hist" className="mb-2 text-sm font-semibold">Histórico</h2><div className="max-h-96 overflow-y-auto"><TaskHistory slug={slug} taskId={ws.task.id} refreshKey={ws.last_handoff?.file} /></div></section>}
-          <Button onClick={() => setOverlay('pipeline')}>Pipeline</Button>
+          <Button onClick={() => { setConfig({ tab: 'pipeline', proposal: null }); setOverlay('pipeline'); }}>Pipeline</Button>
         </aside>
       )}
 
@@ -177,7 +199,20 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
       {overlay === 'decisions' && <Drawer title="Decisões" maxWidth={560} onRequestClose={() => setOverlay(null)}><DecisionsViewer slug={slug} refreshKey={ws.decisions_count} /></Drawer>}
       {overlay === 'history' && ws.task && <Drawer title={`Histórico · ${ws.task.id}`} maxWidth={560} onRequestClose={() => setOverlay(null)}><TaskHistory slug={slug} taskId={ws.task.id} refreshKey={ws.last_handoff?.file} /></Drawer>}
       {overlay === 'lastHandoff' && <LastHandoffDrawer slug={slug} onClose={() => setOverlay(null)} />}
-      {overlay === 'pipeline' && <PipelineEditor slug={slug} onClose={() => setOverlay(null)} onSaved={ctrl.reload} tasks={ws.tasks} currentVersion={ws.contract.pipeline_version} onRetryTasks={ctrl.reload} />}
+      {overlay === 'pipeline' && (
+        <ConfigDrawer
+          slug={slug}
+          initialTab={config.tab}
+          proposal={config.proposal}
+          onClose={() => { setOverlay(null); setConfig({ tab: 'pipeline', proposal: null }); proposalRef.current = null; }}
+          onPipelineSaved={ctrl.reload}
+          onProfilesSaved={profilesSaved}
+          onTemplatesSaved={() => { ctrl.reload(); ctrl.refreshPack(); }}
+          tasks={ws.tasks}
+          currentVersion={ws.contract.pipeline_version}
+          onRetryTasks={ctrl.reload}
+        />
+      )}
       {overlay === 'terminal' && ws.terminal && (
         <Dialog title="Terminal em outro projeto" onRequestClose={() => setOverlay(null)} footer={<div className="flex gap-2"><Button block onClick={() => setOverlay(null)}>Fechar</Button><Button block variant="primary" onClick={() => { setOverlay(null); onOpenProject(ws.terminal!.slug); }}>Abrir projeto do terminal</Button></div>}>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">

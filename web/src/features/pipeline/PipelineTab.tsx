@@ -1,17 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, ApiError } from '../../api/client';
 import type { Pipeline, Profiles, TaskSummary } from '../../api/types';
 import { Button } from '../../components/ui/Button';
-import { Drawer, ConfirmDialog } from '../../components/ui/Overlay';
 import { Field, Notice, TextInput } from '../../components/ui/misc';
 import { useToast } from '../../components/ui/Toast';
 import { StageList } from './StageList';
 import { PipelineImpactNotice } from './PipelineImpactNotice';
 import { hasErrors, sameDraft, validateDraft, type DraftErrors } from './draft';
+import type { ShellApi } from './configShell';
 
-/** Editor (drawer): rascunho, salvamento explícito, erros inline com foco no primeiro inválido. */
-export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, onRetryTasks }: {
-  slug: string; onClose: () => void; onSaved: () => void;
+/** Aba Pipeline: rascunho, salvamento explícito, erros inline com foco no primeiro inválido. */
+export function PipelineTab({ slug, shell, onRequestClose, onClose, onSaved, tasks, currentVersion, onRetryTasks, profilesVersion = 0 }: {
+  slug: string; shell: ShellApi; onRequestClose: () => void; onClose: () => void; onSaved: () => void;
+  /** Muda quando a aba Perfis salva: recarrega os nomes de perfil sem tocar no rascunho. */
+  profilesVersion?: number;
   /** Tarefas do Workspace (com pipeline_version, D-043). null = não foi possível obter. */
   tasks: TaskSummary[] | null;
   /** Versão atual da pipeline salva, segundo o Workspace (muda se outra aba/CLI salvar enquanto o editor está aberto). */
@@ -26,7 +29,6 @@ export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, 
   const [errors, setErrors] = useState<DraftErrors>({ general: [], stages: {} });
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [presetName, setPresetName] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,6 +36,13 @@ export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, 
     api.pipeline(slug).then((r) => { if (live) { setOrig(r.pipeline); setDraft(structuredClone(r.pipeline)); setProfiles(r.profiles); } }).catch((e) => live && setLoadError(e.message));
     return () => { live = false; };
   }, [slug]);
+
+  useEffect(() => {
+    if (!profilesVersion) return;
+    let live = true;
+    api.pipeline(slug).then((r) => live && setProfiles(r.profiles)).catch(() => {});
+    return () => { live = false; };
+  }, [slug, profilesVersion]);
 
   const dirty = Boolean(orig && draft && !sameDraft(orig, draft));
   const externalChange = Boolean(orig && currentVersion != null && currentVersion !== orig.version);
@@ -49,25 +58,28 @@ export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, 
       setServerErrors([(e as Error).message]);
     }
   };
-  const requestClose = () => (dirty && !saving ? setConfirmDiscard(true) : onClose());
   const names = Object.keys(profiles);
 
-  const save = async () => {
-    if (!draft || saving) return;
+  const savingRef = useRef(false);
+  const save = useCallback(async (closeAfter: boolean): Promise<boolean> => {
+    if (!draft || savingRef.current) return false;
     const e = validateDraft(draft, names);
     setErrors(e);
     setServerErrors([]);
     if (hasErrors(e)) {
       requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-body] [aria-invalid="true"]')?.focus());
-      return;
+      return false;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       const r = await api.savePipeline(slug, draft);
       const old = r.tasks_on_older_version.map((t) => t.id);
       toast(`Pipeline salva (v${r.pipeline.version})${old.length ? ` · ${old.join(', ')} segue na versão antiga` : ''}`);
       onSaved();
-      onClose();
+      if (closeAfter) onClose();
+      else { setOrig(r.pipeline); setDraft(structuredClone(r.pipeline)); }
+      return true;
     } catch (err) {
       if (err instanceof ApiError && err.isNetwork) {
         // Resposta perdida: não repete o PUT. Consulta a pipeline salva e reconcilia antes de qualquer nova tentativa.
@@ -76,8 +88,9 @@ export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, 
           if (saved.pipeline.version > orig!.version && JSON.stringify(saved.pipeline.stages) === JSON.stringify(draft.stages)) {
             toast(`Pipeline salva (v${saved.pipeline.version}) — confirmada depois de uma resposta perdida`);
             onSaved();
-            onClose();
-            return;
+            if (closeAfter) onClose();
+            else { setOrig(saved.pipeline); setDraft(structuredClone(saved.pipeline)); }
+            return true;
           }
           setServerErrors(['Sem resposta do servidor ao salvar. Conferi a pipeline salva: ela ainda não contém este rascunho. Você pode tentar de novo.']);
         } catch {
@@ -87,9 +100,17 @@ export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, 
         setServerErrors(err instanceof ApiError && Array.isArray((err.details as any)?.errors) ? (err.details as any).errors : [(err as Error).message]);
       }
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
-  };
+    return false;
+  }, [draft, saving, names, slug, orig, toast, onSaved, onClose]);
+
+  // informa o shell (proteção de rascunho ao trocar de aba/fechar)
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const { report } = shell;
+  useEffect(() => { report({ dirty, saving, save: () => saveRef.current(false) }); }, [dirty, saving, report]);
 
   const savePreset = async () => {
     if (!presetName?.trim()) return;
@@ -102,19 +123,17 @@ export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, 
     }
   };
 
+  const footer = (
+    <div className="flex gap-2">
+      <Button block onClick={onRequestClose}>Cancelar</Button>
+      <Button block variant="primary" loading={saving} disabled={!draft || !dirty} onClick={() => void save(true)}>Salvar pipeline</Button>
+    </div>
+  );
+
   return (
     <>
-      <Drawer
-        title="Editar pipeline"
-        onRequestClose={requestClose}
-        footer={
-          <div className="flex gap-2">
-            <Button block onClick={requestClose}>Cancelar</Button>
-            <Button block variant="primary" loading={saving} disabled={!draft || !dirty} onClick={save}>Salvar pipeline</Button>
-          </div>
-        }
-      >
-        {loadError ? <Notice tone="danger">{loadError}</Notice> : !draft ? <div className="skeleton h-40" aria-busy="true" /> : (
+      {shell.footer && createPortal(footer, shell.footer)}
+      {loadError ? <Notice tone="danger">{loadError}</Notice> : !draft ? <div className="skeleton h-40" aria-busy="true" /> : (
           <div className="flex flex-col gap-3">
             <div>
               <p className="text-sm font-medium">Versão atual: v{orig?.version}</p>
@@ -130,6 +149,7 @@ export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, 
                 <ul className="list-disc pl-5">{[...errors.general, ...serverErrors].map((m, i) => <li key={i} className="break-anywhere">{m}</li>)}</ul>
               </Notice>
             )}
+            <p className="text-xs text-muted">A estrutura da pipeline é congelada por tarefa. Perfis e templates são configurações vivas.</p>
             <StageList draft={draft} onChange={setDraft} profiles={names} errors={errors} />
             <PipelineImpactNotice tasks={tasks} dirty={dirty} onRetry={onRetryTasks} />
             {presetName === null ? (
@@ -146,10 +166,6 @@ export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, 
             )}
           </div>
         )}
-      </Drawer>
-      {confirmDiscard && (
-        <ConfirmDialog title="Descartar alterações?" message="As alterações não salvas desta pipeline serão perdidas." confirmLabel="Descartar" danger onCancel={() => setConfirmDiscard(false)} onConfirm={() => { setConfirmDiscard(false); onClose(); }} />
-      )}
     </>
   );
 }

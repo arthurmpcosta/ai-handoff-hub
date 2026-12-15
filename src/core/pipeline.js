@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { pipelinePath, TOOL_ROOT, globalDir } from './paths.js';
 import { exists, readJson, writeJson, validateSchema, AihubError } from './fsutil.js';
+import { ensureTemplates } from './templates.js';
 
 export function loadPipeline(root) {
   const p = readJson(pipelinePath(root, 'pipeline.json'));
@@ -32,6 +33,7 @@ export function savePipeline(root, next, project = null) {
   const out = { ...next };
   if (current) out.version = strip(current) === strip(next) ? current.version : current.version + 1;
   writeJson(pipelinePath(root, 'pipeline.json'), out);
+  ensureTemplates(root, out); // D-068: cria os templates ausentes, sem sobrescrever os existentes
   return out;
 }
 

@@ -3,12 +3,14 @@ import { parse, baseDir, printJson } from '../args.js';
 import { scaffoldProject } from '../../core/scaffold.js';
 import { loadPreset } from '../../core/pipeline.js';
 import { registerProject } from '../../core/registry.js';
+import { getStackPreset } from '../../core/profiles.js';
 
 export async function run(argv, ctx) {
   const { values, positionals } = parse(argv, {
     name: { type: 'string' },
     slug: { type: 'string' },
     preset: { type: 'string' },
+    stack: { type: 'string' },
     'claude-md': { type: 'boolean' },
     'no-claude-md': { type: 'boolean' },
   });
@@ -20,7 +22,8 @@ export async function run(argv, ctx) {
   if (!values['claude-md'] && !values['no-claude-md'] && ctx.isTTY && ctx.confirm) {
     claudeMd = await ctx.confirm('Adicionar o trecho do Hub ao CLAUDE.md?');
   }
-  const r = scaffoldProject(root, { name: values.name, slug: values.slug, pipeline, claudeMd });
+  const profiles = values.stack ? getStackPreset(values.stack) : undefined; // D-061: preset de stack como ponto de partida
+  const r = scaffoldProject(root, { name: values.name, slug: values.slug, pipeline, profiles, claudeMd });
   const entry = registerProject({ slug: r.slug, name: r.name, path: root }, ctx.env);
 
   if (values.json) return printJson(ctx, { ...r, path: entry.path });

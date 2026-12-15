@@ -16,6 +16,7 @@ import * as pipeline from './routes/pipeline.js';
 import * as tasks from './routes/tasks.js';
 import * as pack from './routes/pack.js';
 import * as ingest from './routes/ingest.js';
+import * as context from './routes/context.js';
 
 export const SERVICE = HUB_SERVICE;
 
@@ -60,7 +61,7 @@ export function createHub(opts = {}) {
     after(() => setImmediate(() => void close().then(() => opts.onShutdown?.())));
     return { ok: true };
   });
-  for (const m of [projects, pipeline, tasks, pack, ingest]) m.register(router, app);
+  for (const m of [projects, pipeline, tasks, pack, ingest, context]) m.register(router, app);
   const startedAt = new Date().toISOString();
 
   const extraHosts = (env.AIHUB_ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);

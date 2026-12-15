@@ -68,7 +68,9 @@ export function loadTaskPipeline(root, id) {
  * Cria a tarefa. `id` explícito permite adotar uma pasta existente sem task.md
  * (ex.: T-001-mvp já com handoffs). Foca a tarefa criada (D-023).
  */
-export function createTask(root, { title, slug, id, startStage, goal = '' }) {
+export function createTask(root, { title: rawTitle, slug, id, startStage, goal = '' }) {
+  // D-074: tira prefixo redundante de ID ("T-003 — Título"), mas o título continua obrigatório depois da limpeza.
+  const title = String(rawTitle ?? '').trim().replace(/^T-\d{3,}\s*[-—:]\s*/, '').trim();
   if (!title) throw new AihubError('Título da tarefa obrigatório.', 'bad_args');
   const project = loadProject(root);
   const pipeline = loadPipeline(root);

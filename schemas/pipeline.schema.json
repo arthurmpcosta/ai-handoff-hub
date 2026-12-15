@@ -16,7 +16,7 @@
           "label": { "type": "string", "minLength": 1 },
           "tool": { "enum": ["gemini", "claude-web", "chatgpt", "claude-code", "outro"] },
           "role": { "type": "string" },
-          "template": { "type": "string", "minLength": 1 },
+          "template": { "type": "string", "pattern": "^templates/[a-z0-9][a-z0-9-]*\\.md$" },
           "required_sections": { "type": "array", "items": { "type": "string", "minLength": 1 } },
           "context_profile": { "type": "string", "minLength": 1 },
           "token_limit": { "type": ["integer", "null"], "minimum": 1 }

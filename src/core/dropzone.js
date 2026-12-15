@@ -12,11 +12,12 @@ export const dropzonePath = (slug, env = process.env) => path.join(globalDir(env
  * só o prompt da etapa, que aponta para o arquivo anexo. Nada é copiado aqui: a cópia do prompt
  * é um gesto separado do usuário (D-028).
  */
-export function saveToDropzone(root, { profile } = {}, env = process.env) {
+export function saveToDropzone(root, { profile, excludeFiles, includeDiff } = {}, env = process.env) {
   const slug = loadProject(root).slug;
   const file = dropzonePath(slug, env);
-  const full = buildPack(root, { profile });
-  const prompt = buildPack(root, { profile, attachment: path.basename(file) });
+  // Paridade com /pack (D-066/D-076): o arquivo e o prompt usam exatamente os mesmos filtros efêmeros.
+  const full = buildPack(root, { profile, excludeFiles, includeDiff });
+  const prompt = buildPack(root, { profile, excludeFiles, includeDiff, attachment: path.basename(file) });
   try {
     writeFileAtomic(file, full.text);
   } catch (e) {
@@ -32,5 +33,9 @@ export function saveToDropzone(root, { profile } = {}, env = process.env) {
     tool: full.tool,
     profile: full.profile,
     taskId: full.taskId,
+    files: full.files.length,
+    excluded: full.excluded.length,
+    unknownExcludes: full.unknownExcludes,
+    diff: full.diff,
   };
 }

@@ -2,7 +2,7 @@ import { AihubError } from '../core/fsutil.js';
 import { notifyTerminal } from '../core/hub-client.js';
 
 // Comandos ligados a um projeto avisam o Hub (se estiver rodando) onde o terminal está.
-const NOTIFY = new Set(['pack', 'ingest', 'task', 'stage', 'state', 'pipeline', 'contract']);
+const NOTIFY = new Set(['pack', 'ingest', 'task', 'stage', 'state', 'pipeline', 'contract', 'profiles', 'template']);
 
 const COMMANDS = {
   init: () => import('./commands/init.js'),
@@ -17,6 +17,8 @@ const COMMANDS = {
   state: () => import('./commands/state.js'),
   pipeline: () => import('./commands/pipeline.js'),
   contract: () => import('./commands/contract.js'),
+  profiles: () => import('./commands/profiles.js'),
+  template: () => import('./commands/template.js'),
   'install-commands': () => import('./commands/install-commands.js'),
 };
 
@@ -24,16 +26,19 @@ const HELP = `aihub — ponte local entre Gemini, ChatGPT, Claude Web e Claude C
 
 Uso: aihub <comando> [opções]
 
-  init [pasta]            cria .ai-pipeline/ e registra o projeto  (--name --slug --preset --claude-md)
+  init [pasta]            cria .ai-pipeline/ e registra o projeto  (--name --slug --preset --stack <web-ts|unity-csharp|node-backend|generico> --claude-md)
   open [--port n]         sobe o Hub em segundo plano e abre o navegador  (--no-browser --foreground)
   serve                   Hub em primeiro plano, sem navegador
   stop | restart          encerra / reinicia o Hub em segundo plano
-  pack [--profile p]      monta o pacote da etapa atual e copia  (--no-copy --print --out arq)
+  pack [--profile p]      monta o pacote da etapa atual e copia  (--no-copy --print --out arq --dropzone)
+                          Raio-X: --xray (composição sem copiar/salvar), --exclude-file <arq> (repetível), --no-diff
   ingest [arq|-]          valida e grava um handoff; sem argumento, processa inbox/  (--dry-run)
   task new|list|switch|close
   stage status|next|back|set <id>|start
   state show|refresh|compact|edit
   pipeline show|edit|save-preset <nome>
+  profiles list|show <perfil>|edit|presets|apply-stack <preset> [--replace]
+  template list|vars|show <etapa>|edit <etapa>|reset <etapa>
   contract [--copy]       regenera CONTRACT.md
   install-commands        copia os slash commands para ~/.claude/commands  (--force --dir <pasta> --dry-run)
 

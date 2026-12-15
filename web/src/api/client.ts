@@ -1,6 +1,7 @@
 import type {
   BrowseResult, Decision, DropzoneResult, HistoryItem, IngestOk, IngestRejected, PackResult, Pipeline,
-  ProjectListItem, Profiles, TaskSummary, ValidatePathResult, Workspace,
+  ProjectListItem, Profiles, TaskSummary, ValidatePathResult, Workspace, PackFilters, ProfilesOverview, StackPlan, StackPresetInfo,
+  TemplateDoc, TemplateEntry, TemplateVariable,
 } from './types';
 
 export class ApiError extends Error {
@@ -46,6 +47,11 @@ export class RejectedError extends Error {
   }
 }
 
+function filterBody(f?: PackFilters) {
+  if (!f) return {};
+  return { ...(f.excludedFiles.length ? { exclude_files: f.excludedFiles } : {}), ...(f.diffOff ? { include_diff: false } : {}) };
+}
+
 const p = (slug: string) => `/api/projects/${encodeURIComponent(slug)}`;
 
 export const api = {
@@ -85,9 +91,26 @@ export const api = {
     request<{ task: string | null; handoff: (HistoryItem & { content: string }) | null }>('GET', `${p(slug)}/last-handoff`),
   decisions: (slug: string) => request<{ decisions: Decision[] }>('GET', `${p(slug)}/decisions`),
 
-  pack: (slug: string, profile: string | undefined, signal?: AbortSignal) =>
-    request<PackResult>('POST', `${p(slug)}/pack`, { profile }, signal),
-  dropzone: (slug: string, profile: string | undefined) => request<DropzoneResult>('POST', `${p(slug)}/dropzone`, { profile }),
+  // Pack e Dropzone recebem os MESMOS filtros efêmeros (D-066/D-076): `exclude_files` e `include_diff:false`.
+  pack: (slug: string, profile: string | undefined, signal?: AbortSignal, filters?: PackFilters) =>
+    request<PackResult>('POST', `${p(slug)}/pack`, { profile, ...filterBody(filters) }, signal),
+  dropzone: (slug: string, profile: string | undefined, filters?: PackFilters) =>
+    request<DropzoneResult>('POST', `${p(slug)}/dropzone`, { profile, ...filterBody(filters) }),
+
+  profiles: (slug: string) => request<ProfilesOverview>('GET', `${p(slug)}/profiles`),
+  saveProfiles: (slug: string, profiles: Profiles, baseSha256?: string) =>
+    request<Omit<ProfilesOverview, 'presets'>>('PUT', `${p(slug)}/profiles`, { profiles, base_sha256: baseSha256 }),
+  stackPlan: (slug: string, preset: string) => request<{ plan: StackPlan; profiles: Profiles }>('POST', `${p(slug)}/profiles/stack-plan`, { preset }),
+  applyStack: (slug: string, preset: string, replace: boolean) =>
+    request<Omit<ProfilesOverview, 'presets'> & { plan: StackPlan }>('POST', `${p(slug)}/profiles/apply-stack`, { preset, replace }),
+  stackPresets: () => request<{ presets: StackPresetInfo[] }>('GET', '/api/stack-presets'),
+
+  templates: (slug: string) => request<{ templates: TemplateEntry[]; variables: TemplateVariable[] }>('GET', `${p(slug)}/templates`),
+  template: (slug: string, stage: string) => request<TemplateDoc>('GET', `${p(slug)}/templates/${encodeURIComponent(stage)}`),
+  saveTemplate: (slug: string, stage: string, content: string, baseSha256: string) =>
+    request<TemplateDoc>('PUT', `${p(slug)}/templates/${encodeURIComponent(stage)}`, { content, base_sha256: baseSha256 }),
+  resetTemplate: (slug: string, stage: string, baseSha256: string) =>
+    request<TemplateDoc>('POST', `${p(slug)}/templates/${encodeURIComponent(stage)}/reset`, { base_sha256: baseSha256 }),
   ingest: (slug: string, text: string, expect: { task: string | null; stage: string | null }) =>
     request<IngestOk>('POST', `${p(slug)}/ingest`, { text, expect }),
 };

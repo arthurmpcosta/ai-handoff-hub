@@ -3,6 +3,7 @@ import { Button } from '../../components/ui/Button';
 import { Notice, EmptyState, Kbd } from '../../components/ui/misc';
 import { TaskCreateForm } from '../projects/TaskCreateForm';
 import { ReadyCard, type Refs } from './ReadyCard';
+import type { PermanentProposal } from './PackXRay';
 import { ContextProfileSelect } from './ContextProfileSelect';
 import { ClaudeCodeCard } from './ClaudeCodeCard';
 import { ValidationErrorCard } from './ValidationErrorCard';
@@ -14,8 +15,9 @@ import type { useWorkspaceState } from '../../hooks/useWorkspaceState';
 type Ctrl = ReturnType<typeof useWorkspaceState>;
 
 /** Card principal: primeiro conteúdo interativo, um único CTA dominante por estado. */
-export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory, onCreateTask, onReopenTask, onOpenSwitcher }: {
+export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory, onCreateTask, onReopenTask, onOpenSwitcher, onMakePermanent }: {
   ctrl: Ctrl; ws: Workspace; pasteHint: boolean; onOpenHistory: () => void;
+  onMakePermanent: (p: PermanentProposal) => void;
   onCreateTask: (title: string, goal?: string) => Promise<unknown>;
   onReopenTask: (id: string) => Promise<unknown>;
   onOpenSwitcher: () => void;
@@ -143,7 +145,7 @@ export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory, onCreateTask, o
       );
       break;
     default:
-      body = <ReadyCard ctrl={ctrl} ws={ws} mode={mode} refs={refs} pasteHint={pasteHint} />;
+      body = <ReadyCard ctrl={ctrl} ws={ws} mode={mode} refs={refs} pasteHint={pasteHint} onMakePermanent={onMakePermanent} />;
   }
   return (
     <section ref={card} aria-label="Ação da etapa" data-mode={mode} className="rounded-lg border border-line bg-surface p-3 sm:p-4">

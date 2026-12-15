@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PipelineEditor } from './PipelineEditor';
+import { ConfigDrawer } from './ConfigDrawer';
 import { ToastProvider } from '../../components/ui/Toast';
 import { FakeServer, res } from '../../test/fake';
 import { addStage, duplicateStage, moveStage, removeStage, validateDraft, parseLimit } from './draft';
@@ -50,11 +50,11 @@ function setup(saveHandler?: () => unknown) {
     .install();
   const onClose = vi.fn();
   const onSaved = vi.fn();
-  render(<ToastProvider><PipelineEditor slug="demo" onClose={onClose} onSaved={onSaved} tasks={[]} currentVersion={2} onRetryTasks={() => {}} /></ToastProvider>);
+  render(<ToastProvider><ConfigDrawer slug="demo" onClose={onClose} onPipelineSaved={onSaved} onProfilesSaved={() => {}} tasks={[]} currentVersion={2} onRetryTasks={() => {}} /></ToastProvider>);
   return { server, onClose, onSaved };
 }
 
-describe('PipelineEditor', () => {
+describe('ConfigDrawer › aba Pipeline', () => {
   it('rascunho explícito: Salvar só habilita com alteração; reordenar por botões; PUT com a nova ordem', async () => {
     const { server, onClose, onSaved } = setup();
     const save = await screen.findByRole('button', { name: 'Salvar pipeline' });

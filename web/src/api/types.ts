@@ -71,6 +71,13 @@ export interface Workspace {
 
 export interface TokenLevel { percent: number | null; level: 'ok' | 'warn' | 'over' }
 
+/** Composição aproximada do pacote, em tokens estimados (D-065). */
+export interface PackBreakdown { state: number; decisions: number; last_handoff: number; diff: number; files: number; template: number }
+export interface PackFile { path: string; tokens: number }
+export interface OmittedFile { path: string; reason: 'size' | 'binary' }
+/** Filtros efêmeros do Raio-X (D-056): estado de UI mapeado para `exclude_files`/`include_diff` da API. Nunca persistidos. */
+export interface PackFilters { excludedFiles: string[]; diffOff: boolean }
+
 export interface PackResult {
   project: string;
   task: string;
@@ -86,6 +93,13 @@ export interface PackResult {
   redactions: number;
   dropzone_path: string;
   text?: string;
+  /** Presentes a partir da T-003; ausentes = servidor sem Raio-X ("Composição indisponível"). */
+  breakdown?: PackBreakdown;
+  omitted?: OmittedFile[];
+  /** Arquivos que o perfil incluiria mas foram excluídos pontualmente nesta montagem, com a estimativa atual. */
+  excluded?: PackFile[];
+  unknown_excludes?: string[];
+  diff?: { profile: boolean; included: boolean };
 }
 
 export interface DropzoneResult {
@@ -97,6 +111,24 @@ export interface DropzoneResult {
   prompt: string;
   tokens: { full: number; prompt: number };
   stage: string;
+}
+
+/* ---- Perfis, presets de stack e templates (T-003) ---- */
+export interface UsageTask { id: string; title: string; pipeline_version: number; active: boolean; stages: { id: string; label: string; current?: boolean }[] }
+export interface Usage { pipeline: { id: string; label: string }[]; tasks: UsageTask[]; unreadable: { id: string; title: string; error: string }[] }
+export interface StackPresetInfo { name: string; label: string; description: string; profiles?: Profiles }
+export interface ProfilesOverview { profiles: Profiles; sha256: string; usage: Record<string, Usage>; presets: StackPresetInfo[] }
+export interface StackPlan { preset: string; added: string[]; replaced: string[]; unchanged: string[] }
+export interface ProfileProblem { key: string | null; field: string | null; index?: number; pattern?: string; message: string }
+
+export interface TemplateWarning { code: 'unknown_variable' | 'missing_state' | 'missing_required_sections'; variable?: string; message: string }
+export interface TemplateVariable { name: string; description: string }
+export interface TemplateEntry {
+  stage_id: string; label: string; tool: Tool; template: string; in_pipeline: boolean; exists: boolean;
+  usage: { tasks: UsageTask[]; unreadable: { id: string; title: string; error: string }[] };
+}
+export interface TemplateDoc extends Omit<TemplateEntry, 'usage'> {
+  content: string; sha256: string; warnings: TemplateWarning[]; variables: TemplateVariable[]; saved?: boolean; reset?: boolean;
 }
 
 export interface ValidationIssue {

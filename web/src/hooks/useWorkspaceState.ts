@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { api, ApiError, RejectedError } from '../api/client';
-import type { Workspace } from '../api/types';
+import type { PackFilters, Workspace } from '../api/types';
+import { EMPTY_FILTERS, filtersSig, normalizeFilters, normalizePath } from '../features/workspace/packFilters';
 import { copyText } from '../lib/clipboard';
 import { cardMode, initialState, reducer, workspaceKey } from '../features/workspace/machine';
 import { useToast } from '../components/ui/Toast';
@@ -26,7 +27,9 @@ export type ContextMutation = 'create' | 'close' | 'reopen' | 'focus';
 export class ContextBusyError extends Error {
   constructor() { super('Há outra operação em andamento. Aguarde terminar.'); }
 }
-const PACK_KINDS = new Set(['state', 'decisions', 'handoffs', 'task', 'pipeline', 'inbox', 'project']);
+// `project` (perfis) e `templates` também invalidam o pacote preparado (D-063: perfis e templates são vivos).
+const PACK_KINDS = new Set(['state', 'decisions', 'handoffs', 'task', 'pipeline', 'inbox', 'project', 'templates']);
+export const PACK_DEBOUNCE_MS = 200;
 
 /**
  * Estado do Workspace: retrato do servidor + máquina de apresentação + SSE.
@@ -40,6 +43,12 @@ export function useWorkspaceState(slug: string) {
   const [conn, setConn] = useState<Connection>('connecting');
   const [override, setOverride] = useState<{ scope: string; profile: string } | null>(null);
   const [packTick, setPackTick] = useState(0);
+  // Filtros efêmeros do Raio-X (D-056/D-076), amarrados à chave do contexto: trocar projeto/tarefa/etapa/perfil os zera sem
+  // nenhum efeito intermediário (nunca há fetch com filtro de outro contexto). Ref síncrona para os guards dos handlers.
+  const [filterState, setFilterState] = useState<{ key: string | null; f: PackFilters }>({ key: null, f: EMPTY_FILTERS });
+  const filterRef = useRef(filterState);
+  const packRev = useRef(0); // revisão monotônica: só a resposta da requisição mais recente vale (mesmo com a mesma chave)
+  const lastFetchedSig = useRef<string | null>(null);
   const [state, dispatch] = useReducer(reducer, initialState);
   const loadSeq = useRef(0);
   const inFlight = useRef(false);
@@ -58,6 +67,11 @@ export function useWorkspaceState(slug: string) {
   const key = workspaceKey(ws, profile);
   const keyRef = useRef(key);
   keyRef.current = key;
+  const filters = filterState.key === key ? filterState.f : EMPTY_FILTERS;
+  const sig = filtersSig(filters);
+  const sigRef = useRef(sig);
+  sigRef.current = sig;
+  filterRef.current = { key, f: filters };
   const mode = ws ? cardMode(ws, state) : null;
   /** Qualquer operação que mude ou dependa do contexto ativo está em voo (ingestão, Dropzone, criar/encerrar/reabrir/trocar). */
   const contextBusy = state.submitting || state.dropzone.status === 'saving' || mutating !== null;
@@ -162,33 +176,45 @@ export function useWorkspaceState(slug: string) {
   useEffect(() => {
     if (!key || !needsPack) return;
     const ctrl = new AbortController();
-    dispatch({ type: 'PACK_LOADING', key });
-    api
-      .pack(slug, profile ?? undefined, ctrl.signal)
-      .then((data) => dispatch({ type: 'PACK_READY', key, data }))
-      .catch((e) => {
-        if ((e as Error).name === 'AbortError') return;
-        dispatch({ type: 'PACK_FAILED', key, error: e instanceof ApiError ? e.message : 'Falha ao preparar o pacote.' });
-      });
-    return () => ctrl.abort();
-  }, [key, needsPack, slug, profile, packTick]);
+    const f = filterRef.current.key === key ? filterRef.current.f : EMPTY_FILTERS;
+    const mySig = filtersSig(f);
+    dispatch({ type: 'PACK_LOADING', key }); // já invalida a cópia (pack.sig ≠ assinatura atual) enquanto espera
+    // Alterações de filtro: debounce curto (agrupa cliques rápidos). Demais causas: imediato.
+    const delay = lastFetchedSig.current !== null && lastFetchedSig.current !== mySig ? PACK_DEBOUNCE_MS : 0;
+    lastFetchedSig.current = mySig;
+    const timer = setTimeout(() => {
+      const rev = ++packRev.current;
+      api
+        .pack(slug, profile ?? undefined, ctrl.signal, normalizeFilters(f))
+        .then((data) => { if (rev === packRev.current) dispatch({ type: 'PACK_READY', key, data, sig: mySig }); })
+        .catch((e) => {
+          if ((e as Error).name === 'AbortError' || rev !== packRev.current) return;
+          dispatch({ type: 'PACK_FAILED', key, error: e instanceof ApiError ? e.message : 'Falha ao preparar o pacote.' });
+        });
+    }, delay);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  }, [key, needsPack, slug, profile, packTick, sig]);
 
   /* ----------------------------- ações (todas por gesto do usuário) ----------------------------- */
 
   const copyPack = useCallback(() => {
     const text = state.pack.data?.text;
     if (!text || !key) return;
+    // Guard no handler, além do disabled visual (D-076): o pacote tem de corresponder aos filtros ATUAIS.
+    if (state.pack.status !== 'ready' || state.pack.sig !== sigRef.current) return;
     void copyText(text).then((ok) => dispatch({ type: 'COPY_RESULT', key, ok, kind: 'full' })); // 1ª instrução é a cópia: dentro do gesto
-  }, [state.pack.data, key]);
+  }, [state.pack.data, state.pack.status, state.pack.sig, key]);
 
   const saveDropzone = useCallback(() => {
     if (!key || dzFlight.current || mutRef.current || inFlight.current || state.dropzone.status === 'saving') return;
+    if (state.pack.status !== 'ready' || state.pack.sig !== sigRef.current) return; // só grava com snapshot correspondente à configuração atual
+    const snapshot = normalizeFilters(filterRef.current.key === key ? filterRef.current.f : EMPTY_FILTERS); // configuração imutável desta gravação
     dzFlight.current = true;
     const echo = { task: ws?.task?.id ?? '', stage: ws?.stage?.id ?? '', at: Date.now() };
     echoes.current.push(echo); // o SSE da própria gravação pode chegar antes da resposta HTTP
     dispatch({ type: 'DZ_SAVING', key });
     api
-      .dropzone(slug, profile ?? undefined)
+      .dropzone(slug, profile ?? undefined, snapshot)
       .then((result) => {
         applyDropzoneWrite({ task: result.task, stage: result.stage, path: result.path });
         dispatch({ type: 'DZ_SAVED', key, result });
@@ -198,7 +224,7 @@ export function useWorkspaceState(slug: string) {
         dispatch({ type: 'DZ_SAVE_FAILED', key, message: e instanceof ApiError ? e.message : 'Falha ao gravar na Dropzone.' });
       })
       .finally(() => { dzFlight.current = false; });
-  }, [slug, profile, key, ws, state.dropzone.status, applyDropzoneWrite]);
+  }, [slug, profile, key, ws, state.dropzone.status, state.pack.status, state.pack.sig, applyDropzoneWrite]);
 
   const copyPrompt = useCallback(() => {
     const d = state.dropzone;
@@ -216,6 +242,7 @@ export function useWorkspaceState(slug: string) {
       try {
         const r = await api.ingest(slug, text, expect);
         dispatch({ type: 'SUBMIT_OK', ws: r.workspace });
+        setFilterState({ key: null, f: EMPTY_FILTERS }); // ingestão aceita zera os filtros efêmeros
         setWs(r.workspace);
         setPackTick((t) => t + 1);
         toast(`Handoff salvo · próxima etapa: ${r.workspace.stage?.label ?? 'concluída'}`);
@@ -240,10 +267,36 @@ export function useWorkspaceState(slug: string) {
     if (state.pendingText) void submit(state.pendingText, submitExpect.current ?? undefined);
   }, [state.pendingText, submit]);
 
+  /** Alterar filtros: invalida na hora (guard síncrono via ref) e a máquina descarta o estado da Dropzone. */
+  const setFilters = useCallback((update: (cur: PackFilters) => PackFilters) => {
+    const k = keyRef.current;
+    if (!k || dzFlight.current || inFlight.current || mutRef.current) return; // contexto ocupado: não muda a configuração durante gravação/ingestão
+    const cur = filterRef.current.key === k ? filterRef.current.f : EMPTY_FILTERS;
+    const next = normalizeFilters(update(cur));
+    if (filtersSig(next) === filtersSig(cur)) return;
+    filterRef.current = { key: k, f: next };
+    sigRef.current = filtersSig(next);
+    setFilterState({ key: k, f: next });
+    dispatch({ type: 'FILTERS_CHANGED', key: k });
+  }, []);
+  const setExcluded = useCallback((path: string, excluded: boolean) => setFilters((f) => {
+    const p = normalizePath(path);
+    const rest = f.excludedFiles.filter((x) => normalizePath(x) !== p);
+    return { ...f, excludedFiles: excluded ? [...rest, p] : rest };
+  }), [setFilters]);
+  const setDiffOff = useCallback((off: boolean) => setFilters((f) => ({ ...f, diffOff: off })), [setFilters]);
+  const clearFilters = useCallback(() => setFilters(() => EMPTY_FILTERS), [setFilters]);
+  /** Depois de "Tornar permanente" salvo: remove só o que foi efetivamente incorporado ao perfil. */
+  const dropFilters = useCallback((paths: string[], diff: boolean) => setFilters((f) => ({
+    excludedFiles: f.excludedFiles.filter((x) => !paths.map(normalizePath).includes(normalizePath(x))),
+    diffOff: diff ? false : f.diffOff,
+  })), [setFilters]);
+
   const actions = useMemo(
     () => ({
       reload: () => void load(),
       refreshPack: () => setPackTick((t) => t + 1),
+      setExcluded, setDiffOff, clearFilters, dropFilters,
       setProfile: (p: string) => scope && setOverride({ scope, profile: p }),
       dismissValidation: () => dispatch({ type: 'DISMISS_VALIDATION' }),
       dismissCopyFailed: () => dispatch({ type: 'DISMISS_COPY_FAILED' }),
@@ -253,7 +306,7 @@ export function useWorkspaceState(slug: string) {
         void load();
       },
     }),
-    [load, slug, scope],
+    [load, slug, scope, setExcluded, setDiffOff, clearFilters, dropFilters],
   );
 
   /**
@@ -292,5 +345,6 @@ export function useWorkspaceState(slug: string) {
   const reopenTask = useCallback((id: string) => mutate('reopen', () => api.reopenTask(slug, id), true), [mutate, slug]);
   const closeTask = useCallback((id: string) => mutate('close', () => api.closeTask(slug, id), false), [mutate, slug]);
 
-  return { ws, setWs, loadError, conn, state, mode, profile, key, mutating, contextBusy, dzInfo, createTask, focusTask, reopenTask, closeTask, copyPack, saveDropzone, copyPrompt, submit, retrySubmit, ...actions };
+  const packFresh = state.pack.status === 'ready' && state.pack.sig === sig;
+  return { ws, setWs, loadError, conn, state, mode, profile, key, filters, packFresh, mutating, contextBusy, dzInfo, createTask, focusTask, reopenTask, closeTask, copyPack, saveDropzone, copyPrompt, submit, retrySubmit, ...actions };
 }

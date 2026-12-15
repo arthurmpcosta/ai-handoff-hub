@@ -4,6 +4,7 @@ import { Badge, Notice, ToolBadge } from '../../components/ui/misc';
 import { TokenMeter } from './TokenMeter';
 import { ContextProfileSelect } from './ContextProfileSelect';
 import { PasteZone } from './PasteZone';
+import { PackXRay, type PermanentProposal } from './PackXRay';
 import { TOOL_LABEL, type Workspace } from '../../api/types';
 import type { CardMode } from './machine';
 import type { useWorkspaceState } from '../../hooks/useWorkspaceState';
@@ -27,14 +28,17 @@ const CHIP: Partial<Record<CardMode, { tone: 'success' | 'warning' | 'info'; tex
 };
 
 /** Card de chat: pronto / acima do limite (Dropzone) / aguardando retorno. */
-export function ReadyCard({ ctrl, ws, mode, refs, pasteHint }: { ctrl: Ctrl; ws: Workspace; mode: CardMode; refs: Refs; pasteHint: boolean }) {
+export function ReadyCard({ ctrl, ws, mode, refs, pasteHint, onMakePermanent }: { ctrl: Ctrl; ws: Workspace; mode: CardMode; refs: Refs; pasteHint: boolean; onMakePermanent: (p: PermanentProposal) => void }) {
   const { state } = ctrl;
   const stage = ws.stage!;
   const pack = state.pack.data;
   const dz = state.dropzone;
   const chip = CHIP[mode];
   const overLimit = pack?.over_limit ?? false;
-  const canCopy = Boolean(pack?.text) && pack?.level !== null;
+  // D-076: só se copia/grava um pacote que corresponda aos filtros ATUAIS; durante o recálculo tudo fica indisponível.
+  const fresh = ctrl.packFresh;
+  const canCopy = Boolean(pack?.text) && pack?.level !== null && fresh;
+  const showXRay = (mode === 'ready' || mode === 'over_limit') && pack != null;
   const copiedPrompt = state.copied === 'prompt';
 
   return (
@@ -48,6 +52,21 @@ export function ReadyCard({ ctrl, ws, mode, refs, pasteHint }: { ctrl: Ctrl; ws:
       <TokenMeter tokens={pack?.tokens ?? null} limit={pack?.limit ?? stage.token_limit} />
       {pack && pack.redactions > 0 && <p className="text-xs text-muted">{pack.redactions} trecho(s) com aparência de segredo foram mascarados.</p>}
       {pack && pack.level === null && <Notice tone="danger">Estimativa de tokens indisponível: a cópia está desabilitada até haver uma avaliação válida.</Notice>}
+
+      {!fresh && <p role="status" className="text-xs font-medium text-info">Recalculando o pacote… a contagem acima é da configuração anterior.</p>}
+      {showXRay && (
+        <PackXRay
+          pack={pack}
+          filters={ctrl.filters}
+          fresh={fresh}
+          disabled={ctrl.contextBusy}
+          profile={ctrl.profile ?? stage.context_profile}
+          onToggleFile={(path, included) => ctrl.setExcluded(path, !included)}
+          onDiffOff={ctrl.setDiffOff}
+          onRestore={ctrl.clearFilters}
+          onMakePermanent={onMakePermanent}
+        />
+      )}
 
       <ContextProfileSelect
         profiles={ws.profiles}
@@ -84,8 +103,11 @@ export function ReadyCard({ ctrl, ws, mode, refs, pasteHint }: { ctrl: Ctrl; ws:
                 <Notice tone="warning" title="A Dropzone foi alterada">Outra gravação substituiu o arquivo. O prompt anterior não vale mais; grave de novo para copiar um prompt atual.</Notice>
               )}
               {dz.status === 'save_error' && <Notice tone="danger" title="Falha ao gravar na Dropzone">{dz.message}</Notice>}
-              <Button ref={refs.dropzone} variant="primary" size="lg" block loading={dz.status === 'saving'} onClick={ctrl.saveDropzone}>
-                {dz.status === 'save_error' ? 'Tentar salvar novamente' : dz.status === 'saving' ? 'Salvando…' : 'Salvar na Dropzone'}
+              {state.dzConfigChanged && dz.status === 'idle' && (
+                <Notice tone="info" title="A configuração do pacote mudou">O arquivo gravado antes não corresponde à configuração atual. Grave de novo para gerar um arquivo e um prompt atuais.</Notice>
+              )}
+              <Button ref={refs.dropzone} variant="primary" size="lg" block loading={dz.status === 'saving'} disabled={!fresh} onClick={ctrl.saveDropzone}>
+                {dz.status === 'save_error' ? 'Tentar salvar novamente' : dz.status === 'saving' ? 'Salvando…' : !fresh ? 'Preparando pacote…' : 'Salvar na Dropzone'}
               </Button>
             </>
           )}
@@ -107,7 +129,7 @@ export function ReadyCard({ ctrl, ws, mode, refs, pasteHint }: { ctrl: Ctrl; ws:
       ) : (
         <div className="flex flex-col gap-2">
           <Button ref={refs.copy} variant="primary" size="lg" block disabled={!canCopy} onClick={ctrl.copyPack}>
-            Copiar pacote <span aria-hidden="true" className="opacity-80">Enter ↵</span>
+            {fresh ? <>Copiar pacote <span aria-hidden="true" className="opacity-80">Enter ↵</span></> : 'Preparando pacote…'}
           </Button>
           <p className="text-xs text-muted">Cole na conversa do {TOOL_LABEL[stage.tool]} (uma conversa nova por etapa).</p>
           {/* Retorno recebido sem ter copiado aqui: colar vale também no estado "pronto" */}
