@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { Button } from '../../components/ui/Button';
-import { Dialog, Drawer } from '../../components/ui/Overlay';
+import { ConfirmDialog, Dialog, Drawer } from '../../components/ui/Overlay';
 import { Notice } from '../../components/ui/misc';
 import { useToast } from '../../components/ui/Toast';
 import { useWorkspaceState } from '../../hooks/useWorkspaceState';
@@ -16,6 +16,9 @@ import { AlertStrip } from './AlertStrip';
 import { ActionCard } from './ActionCard';
 import { ResourceShortcuts, type ResourceKind } from './ResourceShortcuts';
 import { ConnectionStatus } from './ConnectionStatus';
+import { DropzoneStatus } from './DropzoneStatus';
+import { QuickSwitcher } from '../projects/QuickSwitcher';
+import { ApiError } from '../../api/client';
 import { DecisionsViewer } from '../history/DecisionsViewer';
 import { TaskHistory } from '../history/TaskHistory';
 import { HandoffViewer } from '../history/HandoffViewer';
@@ -24,8 +27,12 @@ import { PipelineEditor } from '../pipeline/PipelineEditor';
 type Overlay = ResourceKind | 'terminal' | 'git' | null;
 
 /** Cockpit único: a única tela de operação recorrente (D-026). */
-export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpenProject, onMissing }: {
+export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpenProject, onMissing, switcherOpen = false, onCloseSwitcher = () => {}, onBusyChange }: {
   slug: string; themePref: ThemePref; onCycleTheme: () => void; onOpenSwitcher: () => void; onOpenProject: (slug: string) => void; onMissing: (message: string) => void;
+  /** O seletor (Ctrl+K) é renderizado aqui para usar a mesma autoridade de mutações de contexto (D-050). */
+  switcherOpen?: boolean; onCloseSwitcher?: () => void;
+  /** Informa ao AppShell se há operação de contexto em voo (Ctrl+K respeita). */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const toast = useToast();
   const ctrl = useWorkspaceState(slug);
@@ -34,6 +41,19 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
   const [pasteHint, setPasteHint] = useState(false);
   const [freshContract, setFreshContract] = useState<string | null>(null);
   const wide = useMediaQuery('(min-width: 1024px)');
+  const [closing, setClosing] = useState<{ id: string; title: string } | null>(null);
+  const [closeState, setCloseState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+
+  useEffect(() => { onBusyChange?.(ctrl.contextBusy); }, [ctrl.contextBusy, onBusyChange]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
+
+  // a confirmação de encerrar refere-se à tarefa mostrada; se o contexto mudar por fora, invalida (nunca encerra outra)
+  useEffect(() => {
+    if (closing && ws?.task?.id !== closing.id && !closeState.busy) {
+      setClosing(null);
+      toast('O estado da tarefa mudou; nada foi encerrado. Confira antes de continuar.', 'info');
+    }
+  }, [ws?.task?.id, closing, closeState.busy, toast]);
 
   // projeto inexistente/removido: volta ao seletor com erro
   useEffect(() => {
@@ -53,7 +73,7 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
   }, [outdated, slug, ws?.contract.pipeline_version]);
 
   useHandoffPaste({
-    eligible: Boolean(mode && PASTE_ELIGIBLE.includes(mode)),
+    eligible: Boolean(mode && PASTE_ELIGIBLE.includes(mode)) && !ctrl.mutating,
     zoneVisible: mode === 'awaiting' || mode === 'validation_error',
     onHandoff: (text) => { setPasteHint(false); void ctrl.submit(text); },
     onNoEnvelope: () => setPasteHint(true),
@@ -69,6 +89,34 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
     );
   }
 
+  const stageLabel = (id: string | null) => (id ? ws.pipeline?.stages.find((x) => x.id === id)?.label ?? id : '—');
+  const createTask = async (title: string, goal?: string) => {
+    const next = await ctrl.createTask(title, goal);
+    toast(`${next.task?.id ?? 'Tarefa'} criada e em foco.`);
+  };
+  const reopenTask = async (id: string) => {
+    const before = ws.tasks.find((t) => t.id === id)?.status;
+    const next = await ctrl.reopenTask(id);
+    toast(before === 'done' ? `${id} reaberta na última etapa.` : `${id} reaberta · ${next.stage?.label ?? '—'}.`);
+  };
+  const focusTask = async (id: string) => {
+    await ctrl.focusTask(id);
+    toast(`${id} em foco.`);
+  };
+  const confirmClose = async () => {
+    if (!closing || closeState.busy) return;
+    setCloseState({ busy: true, error: null });
+    try {
+      await ctrl.closeTask(closing.id);
+      toast(`${closing.id} encerrada. Você pode reabri-la pelo Ctrl+K.`);
+      setClosing(null);
+      setCloseState({ busy: false, error: null });
+    } catch (e) {
+      const msg = e instanceof ApiError && e.isNetwork ? 'Sem resposta do servidor. Não repeti o pedido: o estado foi recarregado. Confira se a tarefa foi encerrada antes de tentar de novo.' : (e as Error).message;
+      setCloseState({ busy: false, error: msg });
+    }
+  };
+
   const copyContract = () => {
     if (!freshContract) return;
     // gesto: copia primeiro; só depois de a cópia resolver pedimos ao servidor para marcar o contrato como atual
@@ -80,12 +128,13 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
 
   const main = (
     <div className="flex flex-col gap-3">
-      <WorkspaceHeader ws={ws} themePref={themePref} onCycleTheme={onCycleTheme} onOpenSwitcher={onOpenSwitcher} />
+      <WorkspaceHeader ws={ws} themePref={themePref} onCycleTheme={onCycleTheme} onOpenSwitcher={onOpenSwitcher} busy={ctrl.contextBusy} onCloseTask={() => { setCloseState({ busy: false, error: null }); setClosing({ id: ws.task!.id, title: ws.task!.title }); }} />
       <PipelineStepper ws={ws} />
       <AlertStrip ws={ws} h={{ contractReady: Boolean(freshContract), onCopyContract: copyContract, onTerminalDetails: () => setOverlay('terminal'), onGitDetails: () => setOverlay('git') }} />
-      <ActionCard ctrl={ctrl} ws={ws} pasteHint={pasteHint} onOpenHistory={() => setOverlay('history')} />
+      <ActionCard ctrl={ctrl} ws={ws} pasteHint={pasteHint} onOpenHistory={() => setOverlay('history')} onCreateTask={createTask} onReopenTask={reopenTask} onOpenSwitcher={onOpenSwitcher} />
       {!wide && <ResourceShortcuts ws={ws} onOpen={setOverlay} />}
       <ConnectionStatus conn={ctrl.conn} />
+      <DropzoneStatus info={ctrl.dzInfo} ws={ws} />
     </div>
   );
 
@@ -100,17 +149,42 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
         </aside>
       )}
 
+      {switcherOpen && (
+        <QuickSwitcher
+          current={{ slug: ws.project.slug, name: ws.project.name, pipelineVersion: ws.contract.pipeline_version }}
+          tasks={ws.tasks}
+          stageLabel={stageLabel}
+          contextBusy={ctrl.contextBusy}
+          onClose={onCloseSwitcher}
+          onOpenProject={onOpenProject}
+          onFocusTask={focusTask}
+          onReopenTask={reopenTask}
+          onCreateTask={createTask}
+        />
+      )}
+      {closing && (
+        <ConfirmDialog
+          title="Encerrar tarefa?"
+          caution
+          busy={closeState.busy}
+          error={closeState.error}
+          confirmLabel="Encerrar tarefa"
+          message={<><p className="break-anywhere font-medium">{closing.id} · {closing.title}</p><p className="mt-2 text-muted">O progresso e o histórico serão preservados. Você poderá reabrir esta tarefa pelo seletor Ctrl+K.</p></>}
+          onCancel={() => setClosing(null)}
+          onConfirm={() => void confirmClose()}
+        />
+      )}
       {overlay === 'decisions' && <Drawer title="Decisões" maxWidth={560} onRequestClose={() => setOverlay(null)}><DecisionsViewer slug={slug} refreshKey={ws.decisions_count} /></Drawer>}
       {overlay === 'history' && ws.task && <Drawer title={`Histórico · ${ws.task.id}`} maxWidth={560} onRequestClose={() => setOverlay(null)}><TaskHistory slug={slug} taskId={ws.task.id} refreshKey={ws.last_handoff?.file} /></Drawer>}
       {overlay === 'lastHandoff' && <LastHandoffDrawer slug={slug} onClose={() => setOverlay(null)} />}
-      {overlay === 'pipeline' && <PipelineEditor slug={slug} onClose={() => setOverlay(null)} onSaved={ctrl.reload} />}
+      {overlay === 'pipeline' && <PipelineEditor slug={slug} onClose={() => setOverlay(null)} onSaved={ctrl.reload} tasks={ws.tasks} currentVersion={ws.contract.pipeline_version} onRetryTasks={ctrl.reload} />}
       {overlay === 'terminal' && ws.terminal && (
         <Dialog title="Terminal em outro projeto" onRequestClose={() => setOverlay(null)} footer={<div className="flex gap-2"><Button block onClick={() => setOverlay(null)}>Fechar</Button><Button block variant="primary" onClick={() => { setOverlay(null); onOpenProject(ws.terminal!.slug); }}>Abrir projeto do terminal</Button></div>}>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
             <dt className="text-muted">Aberto no Hub</dt><dd className="break-anywhere"><strong>{ws.project.slug}</strong><br /><span className="font-mono text-xs">{ws.project.path}</span></dd>
             <dt className="text-muted">Terminal</dt><dd className="break-anywhere"><strong>{ws.terminal.slug}</strong><br /><span className="font-mono text-xs">{ws.terminal.path}</span></dd>
           </dl>
-          <p className="mt-3 text-xs text-muted">Comandos como /pack e /run usam a pasta do terminal. Nada foi alterado automaticamente.</p>
+          <p className="mt-3 text-xs text-muted">Comandos como /hub-pack e /hub-run usam a pasta do terminal. Nada foi alterado automaticamente.</p>
         </Dialog>
       )}
       {overlay === 'git' && (

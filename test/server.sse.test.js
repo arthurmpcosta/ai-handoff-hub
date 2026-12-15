@@ -202,7 +202,7 @@ test('aihub open: sobe o Hub, registra o projeto, abre no Workspace e avisa o te
     assert.equal(spawnSync(process.execPath, [BIN, 'init', '--name', 'Aberto', '--slug', 'aberto', '--no-claude-md'], { cwd: root, env }).status, 0);
     assert.equal(spawnSync(process.execPath, [BIN, 'task', 'new', 'T'], { cwd: root, env }).status, 0);
 
-    child = spawn(process.execPath, [BIN, 'open', '--no-browser', '--port', '0'], { cwd: root, env });
+    child = spawn(process.execPath, [BIN, 'open', '--foreground', '--no-browser', '--port', '0'], { cwd: root, env });
     const url = await new Promise((resolve, reject) => {
       let out = '';
       child.stdout.on('data', (d) => {

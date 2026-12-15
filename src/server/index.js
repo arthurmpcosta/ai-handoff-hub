@@ -1,10 +1,12 @@
 import http from 'node:http';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { URL } from 'node:url';
+import { buildVersion } from '../core/version.js';
 import { TOOL_ROOT, PIPELINE_DIR, pipelinePath } from '../core/paths.js';
 import { exists, withLock } from '../core/fsutil.js';
 import { findProject } from '../core/registry.js';
-import { writeServerInfo, clearServerInfo, DEFAULT_PORT } from '../core/hub-client.js';
+import { writeServerInfo, clearServerInfo, DEFAULT_PORT, HUB_SERVICE } from '../core/hub-client.js';
 import { Router, HttpError, readJsonBody, sendJson, toErrorResponse } from './http.js';
 import { SseHub } from './sse.js';
 import { WatcherManager } from './watcher.js';
@@ -15,7 +17,7 @@ import * as tasks from './routes/tasks.js';
 import * as pack from './routes/pack.js';
 import * as ingest from './routes/ingest.js';
 
-export const SERVICE = 'ai-handoff-hub';
+export const SERVICE = HUB_SERVICE;
 
 /**
  * Servidor local do Hub: REST + SSE + watcher. Escuta só em loopback, sem login (D-017/002 §7.3).
@@ -47,7 +49,17 @@ export function createHub(opts = {}) {
 
   const router = new Router();
   let boundPort = null;
-  router.add('GET', '/api/health', () => ({ ok: true, service: SERVICE, pid: process.pid, port: boundPort, started_at: startedAt }));
+  const version = buildVersion(); // do build em execução; o CLI compara com o do disco (D-038)
+  const token = crypto.randomBytes(24).toString('hex'); // encerramento limpo (D-037)
+  router.add('GET', '/api/health', () => ({ ok: true, service: SERVICE, pid: process.pid, port: boundPort, started_at: startedAt, version }));
+  // D-046: token comparado em tempo constante; responde antes de fechar (o fechamento ocorre depois do 'finish').
+  router.add('POST', '/api/shutdown', ({ body, after }) => {
+    const given = Buffer.from(String(body?.token ?? ''));
+    const expected = Buffer.from(token);
+    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) throw new HttpError(403, 'forbidden', 'Token de encerramento inválido.');
+    after(() => setImmediate(() => void close().then(() => opts.onShutdown?.())));
+    return { ok: true };
+  });
   for (const m of [projects, pipeline, tasks, pack, ingest]) m.register(router, app);
   const startedAt = new Date().toISOString();
 
@@ -77,7 +89,7 @@ export function createHub(opts = {}) {
       if (url.pathname.startsWith('/api/')) {
         const { handler, params, methodNotAllowed } = router.match(req.method, url.pathname);
         if (!handler) throw new HttpError(methodNotAllowed ? 405 : 404, methodNotAllowed ? 'method_not_allowed' : 'not_found', 'Rota inexistente.');
-        const ctx = { params, query: url.searchParams, app, body: {} };
+        const ctx = { params, query: url.searchParams, app, body: {}, after: (fn) => void res.once('finish', fn) };
         if (params.slug) {
           const entry = findProject(params.slug, env);
           if (!entry) throw new HttpError(404, 'unknown_project', `Projeto "${params.slug}" não encontrado.`);
@@ -114,7 +126,7 @@ export function createHub(opts = {}) {
           });
         });
         boundPort = server.address().port;
-        if (opts.publish !== false) writeServerInfo(env, { port: boundPort, pid: process.pid, started_at: startedAt });
+        if (opts.publish !== false) writeServerInfo(env, { port: boundPort, pid: process.pid, started_at: startedAt, token });
         return boundPort;
       } catch (e) {
         if (e.code !== 'EADDRINUSE' || i === tries - 1) throw e;
@@ -130,5 +142,5 @@ export function createHub(opts = {}) {
     await new Promise((r) => server.close(r));
   }
 
-  return { server, app, watchers, sse, listen, close, get port() { return boundPort; }, get url() { return `http://127.0.0.1:${boundPort}`; } };
+  return { server, app, watchers, sse, listen, close, token, version, get port() { return boundPort; }, get url() { return `http://127.0.0.1:${boundPort}`; } };
 }

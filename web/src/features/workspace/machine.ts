@@ -25,8 +25,11 @@ export interface UiState {
   opError: { message: string; stale?: boolean } | null;
   pendingText: string | null; // retido só em memória para recuperação
   dropzone: DropzoneState;
-  focusRequest: { id: number; target: FocusTarget } | null;
+  focusRequest: { id: number; target: FocusTarget; force?: boolean } | null;
   pendingFocus: boolean; // aguardando o pacote da próxima etapa para focar o CTA
+  pendingForce: boolean; // o foco pendente veio de uma ação explícita de contexto (criar/reabrir/trocar tarefa)
+  /** Outra gravação mudou a Dropzone depois da nossa: o prompt local não vale mais (D-053). */
+  dzExternalChange: boolean;
 }
 
 export const initialState: UiState = {
@@ -41,6 +44,8 @@ export const initialState: UiState = {
   dropzone: { status: 'idle' },
   focusRequest: null,
   pendingFocus: false,
+  pendingForce: false,
+  dzExternalChange: false,
 };
 
 export type Action =
@@ -57,6 +62,8 @@ export type Action =
   | { type: 'SUBMIT_REJECTED'; key: string; result: IngestRejected }
   | { type: 'SUBMIT_FAILED'; key: string; message: string; stale?: boolean }
   | { type: 'SUBMIT_OK'; ws: Workspace }
+  | { type: 'CONTEXT_APPLIED'; ws: Workspace } // criar/reabrir/trocar tarefa: contexto novo confirmado pelo servidor
+  | { type: 'DZ_INVALIDATED'; key: string }
   | { type: 'DISMISS_VALIDATION' }
   | { type: 'DISMISS_OPERROR' }
   | { type: 'DISMISS_COPY_FAILED' }
@@ -76,7 +83,7 @@ export function reducer(state: UiState, a: Action): UiState {
     case 'KEY_CHANGED':
       // Troca de projeto/tarefa/etapa/perfil: descarta tudo que era transitório e local.
       if (a.key === state.key) return state;
-      return { ...initialState, key: a.key, pendingFocus: state.pendingFocus, focusRequest: state.focusRequest };
+      return { ...initialState, key: a.key, pendingFocus: state.pendingFocus, pendingForce: state.pendingForce, focusRequest: state.focusRequest };
     case 'PACK_LOADING':
       return a.key !== state.key ? state : { ...state, pack: { status: 'loading', data: state.pack.data } };
     case 'PACK_READY': {
@@ -84,7 +91,7 @@ export function reducer(state: UiState, a: Action): UiState {
       const next: UiState = { ...state, pack: { status: 'ready', data: a.data } };
       if (state.pendingFocus) {
         const target = a.data.over_limit ? 'dropzone' : 'copy';
-        return { ...next, pendingFocus: false, focusRequest: { id: ++focusSeq, target } };
+        return { ...next, pendingFocus: false, pendingForce: false, focusRequest: { id: ++focusSeq, target, force: state.pendingForce || undefined } };
       }
       return next;
     }
@@ -94,7 +101,10 @@ export function reducer(state: UiState, a: Action): UiState {
       if (a.key !== state.key) return state;
       return a.ok ? { ...state, copied: a.kind, copyFailed: false } : { ...state, copyFailed: true };
     case 'DZ_SAVING':
-      return a.key !== state.key ? state : { ...state, dropzone: { status: 'saving' } };
+      return a.key !== state.key ? state : { ...state, dropzone: { status: 'saving' }, dzExternalChange: false };
+    case 'DZ_INVALIDATED':
+      // outra gravação substituiu o arquivo: o prompt copiável antigo deixa de ser oferecido como atual
+      return a.key !== state.key || state.dropzone.status === 'idle' || state.dropzone.status === 'saving' ? state : { ...state, dropzone: { status: 'idle' }, dzExternalChange: true, copied: state.copied === 'prompt' ? 'none' : state.copied };
     case 'DZ_SAVED':
       // Gravação confirmada → 2º gesto: focar "Copiar só o prompt".
       return a.key !== state.key ? state : { ...state, dropzone: { status: 'saved', result: a.result }, focusRequest: { id: ++focusSeq, target: 'copyPrompt' } };
@@ -114,8 +124,11 @@ export function reducer(state: UiState, a: Action): UiState {
       return a.key !== state.key ? state : { ...state, submitting: false, validation: a.result, pendingText: null };
     case 'SUBMIT_FAILED':
       return a.key !== state.key ? state : { ...state, submitting: false, opError: { message: a.message, stale: a.stale }, pendingText: a.stale ? null : state.pendingText };
-    case 'SUBMIT_OK': {
-      // Persistido no servidor: a nova etapa vem no workspace. O foco vai para o CTA da próxima etapa.
+    case 'SUBMIT_OK':
+    case 'CONTEXT_APPLIED': {
+      // Persistido no servidor: a nova etapa/tarefa vem no workspace. O foco vai para o CTA correspondente.
+      // Após ingestão o foco é "suave" (não rouba foco movido de propósito); após criar/reabrir é explícito.
+      const force = a.type === 'CONTEXT_APPLIED';
       const target = focusTargetFor(a.ws, null);
       const immediate = target === 'run' || target === 'history';
       return {
@@ -123,7 +136,8 @@ export function reducer(state: UiState, a: Action): UiState {
         key: state.key,
         pack: { status: 'loading', data: null },
         pendingFocus: !immediate,
-        focusRequest: immediate ? { id: ++focusSeq, target: target! } : null,
+        pendingForce: !immediate && force,
+        focusRequest: immediate ? { id: ++focusSeq, target: target!, force: force || undefined } : null,
       };
     }
     case 'DISMISS_VALIDATION':
@@ -138,12 +152,13 @@ export function reducer(state: UiState, a: Action): UiState {
 }
 
 export type CardMode =
-  | 'no_task' | 'completed' | 'claude_code' | 'submitting' | 'op_error' | 'validation_error'
+  | 'no_task' | 'completed' | 'closed' | 'claude_code' | 'submitting' | 'op_error' | 'validation_error'
   | 'loading' | 'pack_error' | 'over_limit' | 'awaiting' | 'ready';
 
 /** Modo do card principal: uma função pura de (workspace, estado de UI). */
 export function cardMode(ws: Workspace, s: UiState): CardMode {
   if (!ws.task) return 'no_task';
+  if (ws.task.status === 'closed') return 'closed'; // encerrada à mão: nunca "concluída" (D-049)
   if (ws.task.status !== 'open' || !ws.stage) return 'completed';
   if (ws.stage.tool === 'claude-code') return 'claude_code';
   if (s.submitting) return 'submitting';

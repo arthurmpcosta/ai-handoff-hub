@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createTask, listTasks, switchTask, closeTask, readTask, loadTaskPipeline, taskDir, listHandoffs } from '../../core/task.js';
+import { createTask, listTasks, switchTask, closeTask, reopenTask, readTask, loadTaskPipeline, taskDir, listHandoffs } from '../../core/task.js';
 import { readDecisions, refreshState } from '../../core/state-writer.js';
 import { loadProject } from '../../core/project.js';
 import { pipelinePath } from '../../core/paths.js';
@@ -56,6 +56,15 @@ export function register(router, app) {
     const id = checkId(params.id);
     app.locked(root, () => {
       closeTask(root, id);
+      refreshState(root, { resetNext: true });
+    });
+    return ws(root);
+  });
+
+  router.add('POST', '/api/projects/:slug/tasks/:id/reopen', ({ root, params }) => {
+    const id = checkId(params.id);
+    app.locked(root, () => {
+      reopenTask(root, id);
       refreshState(root, { resetNext: true });
     });
     return ws(root);

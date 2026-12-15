@@ -32,12 +32,12 @@ function claudeCodeStatus(root, task, stage) {
   if (!task) return null;
   if (task.data.status === 'done') {
     const last = historyOf(root, task.data.id)[0];
-    return last?.tool === 'claude-code' ? { command: '/run', status: 'completed' } : null;
+    return last?.tool === 'claude-code' ? { command: '/hub-run', status: 'completed' } : null;
   }
   if (stage?.tool !== 'claude-code') return null;
   const run = readRun(root);
   const running = run && run.task === task.data.id && run.stage === stage.id;
-  return { command: '/run', status: running ? 'running' : 'waiting', started_at: running ? run.started_at : null };
+  return { command: '/hub-run', status: running ? 'running' : 'waiting', started_at: running ? run.started_at : null };
 }
 
 /**
@@ -73,7 +73,7 @@ export function buildWorkspace(root, { terminal = null } = {}) {
     project: { slug: project.slug, name: project.name, path: root },
     profiles: Object.keys(project.profiles),
     contract: { version: project.contract_version ?? null, pipeline_version: current.version, outdated: contractOutdated(project, current) },
-    tasks: tasks.map(({ id, title, status, current_stage, active }) => ({ id, title, status, current_stage, active })),
+    tasks: tasks.map(({ id, title, status, current_stage, active, pipeline_version }) => ({ id, title, status, current_stage, active, pipeline_version })),
     task: task && {
       id: task.data.id,
       title: task.data.title,

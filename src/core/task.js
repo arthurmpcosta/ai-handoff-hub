@@ -127,6 +127,22 @@ export function closeTask(root, id, status = 'closed') {
   }
 }
 
+/**
+ * Reabre uma tarefa e a coloca em foco (D-041/D-047). `closed` mantém etapa e snapshot; `done` (current_stage null)
+ * volta para a última etapa do snapshot. Não reinicia a pipeline, não cria snapshot, não apaga handoffs.
+ */
+export function reopenTask(root, id) {
+  const t = readTask(root, id);
+  let stage = t.data.current_stage;
+  if (t.data.status === 'done' || !stage) {
+    const pipeline = loadTaskPipeline(root, id);
+    stage = pipeline.stages.at(-1).id;
+  }
+  if (t.data.status !== 'open' || stage !== t.data.current_stage) writeTask(root, id, { ...t.data, status: 'open', current_stage: stage }, t.body);
+  saveProject(root, { ...loadProject(root), active_task: id });
+  return { id, from: t.data.status, current_stage: stage };
+}
+
 /** Tarefa em foco ou erro claro. */
 export function requireActiveTask(root) {
   const { active_task } = loadProject(root);

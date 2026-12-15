@@ -20,5 +20,9 @@ Se houver conflito entre handoffs, o mais recente prevalece nas áreas que ele c
 ## 3. Executar
 Implemente o que a etapa pede, respeitando as decisões e o escopo. Rode os testes do projeto e relate os resultados reais; nunca declare testes que não rodou. Observações do usuário: $ARGUMENTS
 
-## 4. Encerrar
-Escreva o handoff de retorno no envelope `<!-- HANDOFF:START -->` … `<!-- HANDOFF:END -->` com os campos e seções exigidos pela etapa (ver `CONTRACT.md`), salve-o em arquivo e rode `/ingest <arquivo>`. Estado e decisões só mudam via `aihub`.
+## 4. Encerrar (obrigatório; não termine sem isto)
+A etapa só termina quando o handoff final é gerado **e ingerido**. Ao concluir a implementação:
+1. Escreva o handoff de retorno no envelope `<!-- HANDOFF:START -->` … `<!-- HANDOFF:END -->` com os campos e seções exigidos pela etapa (ver `CONTRACT.md`) e salve-o em arquivo.
+2. Rode `/hub-ingest <arquivo>` (ou `aihub ingest <arquivo>`) e confira que foi aceito.
+3. Se faltar tempo ou a ingestão for rejeitada, diga isso claramente ao usuário e deixe o arquivo salvo; não encerre a tarefa manualmente antes de ingerir o handoff final.
+Estado e decisões só mudam via `aihub`.

@@ -35,6 +35,8 @@ export interface TaskSummary {
   status: 'open' | 'done' | 'closed';
   current_stage: string | null;
   active?: boolean;
+  /** Versão do snapshot da pipeline da tarefa (D-043); ausente = não informado pelo servidor. */
+  pipeline_version?: number;
 }
 
 export interface HistoryItem {

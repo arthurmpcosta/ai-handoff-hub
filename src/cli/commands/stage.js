@@ -39,7 +39,7 @@ export async function run(argv, ctx) {
     return ctx.out(`Etapa: ${arg}`);
   }
   if (sub === 'start') {
-    // Chamado pelo /run: é o único sinal de "executando" que o Hub mostra (004: nada fictício).
+    // Chamado pelo /hub-run: é o único sinal de "executando" que o Hub mostra (004: nada fictício).
     const s = cur ? getStage(pipeline, cur) : null;
     if (!s || s.tool !== 'claude-code') throw new AihubError('A etapa atual não é do Claude Code.', 'bad_stage');
     markRunning(root, { task: task.id, stage: s.id });

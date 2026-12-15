@@ -8,6 +8,8 @@ const COMMANDS = {
   init: () => import('./commands/init.js'),
   open: () => import('./commands/open.js'),
   serve: () => import('./commands/serve.js'),
+  stop: () => import('./commands/stop.js'),
+  restart: () => import('./commands/restart.js'),
   pack: () => import('./commands/pack.js'),
   ingest: () => import('./commands/ingest.js'),
   task: () => import('./commands/task.js'),
@@ -23,8 +25,9 @@ const HELP = `aihub — ponte local entre Gemini, ChatGPT, Claude Web e Claude C
 Uso: aihub <comando> [opções]
 
   init [pasta]            cria .ai-pipeline/ e registra o projeto  (--name --slug --preset --claude-md)
-  open [--port n]         sobe o Hub local e abre o navegador  (--no-browser)
-  serve                   igual a open, sem navegador
+  open [--port n]         sobe o Hub em segundo plano e abre o navegador  (--no-browser --foreground)
+  serve                   Hub em primeiro plano, sem navegador
+  stop | restart          encerra / reinicia o Hub em segundo plano
   pack [--profile p]      monta o pacote da etapa atual e copia  (--no-copy --print --out arq)
   ingest [arq|-]          valida e grava um handoff; sem argumento, processa inbox/  (--dry-run)
   task new|list|switch|close

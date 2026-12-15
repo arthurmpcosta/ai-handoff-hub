@@ -50,7 +50,7 @@ function setup(saveHandler?: () => unknown) {
     .install();
   const onClose = vi.fn();
   const onSaved = vi.fn();
-  render(<ToastProvider><PipelineEditor slug="demo" onClose={onClose} onSaved={onSaved} /></ToastProvider>);
+  render(<ToastProvider><PipelineEditor slug="demo" onClose={onClose} onSaved={onSaved} tasks={[]} currentVersion={2} onRetryTasks={() => {}} /></ToastProvider>);
   return { server, onClose, onSaved };
 }
 
@@ -61,7 +61,7 @@ describe('PipelineEditor', () => {
     expect(save).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Descer Prévia' }));
     expect(save).toBeEnabled();
-    expect(screen.getByText(/alterações não salvas/)).toBeInTheDocument();
+    expect(screen.getByText(/Alterações não salvas/)).toBeInTheDocument();
     await userEvent.click(save);
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(onSaved).toHaveBeenCalled();

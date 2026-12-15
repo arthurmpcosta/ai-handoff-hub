@@ -1,15 +1,23 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import type { Pipeline, Profiles } from '../../api/types';
+import type { Pipeline, Profiles, TaskSummary } from '../../api/types';
 import { Button } from '../../components/ui/Button';
 import { Drawer, ConfirmDialog } from '../../components/ui/Overlay';
 import { Field, Notice, TextInput } from '../../components/ui/misc';
 import { useToast } from '../../components/ui/Toast';
 import { StageList } from './StageList';
+import { PipelineImpactNotice } from './PipelineImpactNotice';
 import { hasErrors, sameDraft, validateDraft, type DraftErrors } from './draft';
 
 /** Editor (drawer): rascunho, salvamento explícito, erros inline com foco no primeiro inválido. */
-export function PipelineEditor({ slug, onClose, onSaved }: { slug: string; onClose: () => void; onSaved: () => void }) {
+export function PipelineEditor({ slug, onClose, onSaved, tasks, currentVersion, onRetryTasks }: {
+  slug: string; onClose: () => void; onSaved: () => void;
+  /** Tarefas do Workspace (com pipeline_version, D-043). null = não foi possível obter. */
+  tasks: TaskSummary[] | null;
+  /** Versão atual da pipeline salva, segundo o Workspace (muda se outra aba/CLI salvar enquanto o editor está aberto). */
+  currentVersion?: number | null;
+  onRetryTasks: () => void;
+}) {
   const toast = useToast();
   const [orig, setOrig] = useState<Pipeline | null>(null);
   const [draft, setDraft] = useState<Pipeline | null>(null);
@@ -28,6 +36,19 @@ export function PipelineEditor({ slug, onClose, onSaved }: { slug: string; onClo
   }, [slug]);
 
   const dirty = Boolean(orig && draft && !sameDraft(orig, draft));
+  const externalChange = Boolean(orig && currentVersion != null && currentVersion !== orig.version);
+
+  // Alteração externa: o rascunho nunca é sobrescrito em silêncio; o usuário decide recarregar a referência.
+  const reloadReference = async () => {
+    try {
+      const r = await api.pipeline(slug);
+      setOrig(r.pipeline);
+      setProfiles(r.profiles);
+      setDraft((d) => (d ? { ...d, version: r.pipeline.version } : d));
+    } catch (e) {
+      setServerErrors([(e as Error).message]);
+    }
+  };
   const requestClose = () => (dirty && !saving ? setConfirmDiscard(true) : onClose());
   const names = Object.keys(profiles);
 
@@ -48,7 +69,23 @@ export function PipelineEditor({ slug, onClose, onSaved }: { slug: string; onClo
       onSaved();
       onClose();
     } catch (err) {
-      setServerErrors(err instanceof ApiError && Array.isArray((err.details as any)?.errors) ? (err.details as any).errors : [(err as Error).message]);
+      if (err instanceof ApiError && err.isNetwork) {
+        // Resposta perdida: não repete o PUT. Consulta a pipeline salva e reconcilia antes de qualquer nova tentativa.
+        try {
+          const saved = await api.pipeline(slug);
+          if (saved.pipeline.version > orig!.version && JSON.stringify(saved.pipeline.stages) === JSON.stringify(draft.stages)) {
+            toast(`Pipeline salva (v${saved.pipeline.version}) — confirmada depois de uma resposta perdida`);
+            onSaved();
+            onClose();
+            return;
+          }
+          setServerErrors(['Sem resposta do servidor ao salvar. Conferi a pipeline salva: ela ainda não contém este rascunho. Você pode tentar de novo.']);
+        } catch {
+          setServerErrors(['Sem resposta do servidor e não foi possível conferir o que foi salvo. Verifique a conexão e confira antes de repetir.']);
+        }
+      } else {
+        setServerErrors(err instanceof ApiError && Array.isArray((err.details as any)?.errors) ? (err.details as any).errors : [(err as Error).message]);
+      }
     } finally {
       setSaving(false);
     }
@@ -79,14 +116,22 @@ export function PipelineEditor({ slug, onClose, onSaved }: { slug: string; onClo
       >
         {loadError ? <Notice tone="danger">{loadError}</Notice> : !draft ? <div className="skeleton h-40" aria-busy="true" /> : (
           <div className="flex flex-col gap-3">
-            <p className="text-sm text-muted" role="status">{draft.stages.length} etapas · {dirty ? 'alterações não salvas' : 'sem alterações'}</p>
-            <Notice tone="info">Salvar cria uma nova versão da pipeline. Tarefas em andamento mantêm a versão com que começaram.</Notice>
+            <div>
+              <p className="text-sm font-medium">Versão atual: v{orig?.version}</p>
+              <p className="text-sm text-muted" role="status">{draft.stages.length} etapas · {dirty ? 'Alterações não salvas' : 'sem alterações'}</p>
+            </div>
+            {externalChange && (
+              <Notice tone="warning" title="A pipeline mudou fora desta tela" actions={<Button onClick={() => void reloadReference()}>Usar a versão salva como referência</Button>}>
+                A versão salva agora é v{currentVersion} (você abriu a v{orig?.version}). Seu rascunho foi mantido; salvar sem recarregar substitui a mudança externa.
+              </Notice>
+            )}
             {(errors.general.length > 0 || serverErrors.length > 0) && (
               <Notice tone="danger" title="Corrija antes de salvar">
                 <ul className="list-disc pl-5">{[...errors.general, ...serverErrors].map((m, i) => <li key={i} className="break-anywhere">{m}</li>)}</ul>
               </Notice>
             )}
             <StageList draft={draft} onChange={setDraft} profiles={names} errors={errors} />
+            <PipelineImpactNotice tasks={tasks} dirty={dirty} onRetry={onRetryTasks} />
             {presetName === null ? (
               <Button onClick={() => setPresetName('')}>Salvar como preset</Button>
             ) : (

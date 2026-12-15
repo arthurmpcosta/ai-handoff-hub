@@ -18,7 +18,7 @@ export function copyToClipboard(text, env = process.env) {
         ? [['pbcopy', []]]
         : [['wl-copy', []], ['xclip', ['-selection', 'clipboard']], ['xsel', ['--clipboard', '--input']]];
   for (const [cmd, args] of attempts) {
-    const r = spawnSync(cmd, args, { input: text, encoding: 'utf8' });
+    const r = spawnSync(cmd, args, { input: text, encoding: 'utf8', windowsHide: true });
     if (!r.error && r.status === 0) return cmd;
   }
   throw new AihubError('Não foi possível escrever no clipboard (use --print ou --out).', 'clipboard_failed');

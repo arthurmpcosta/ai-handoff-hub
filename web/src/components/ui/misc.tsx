@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useId, type ComponentProps, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { TOOL_LABEL, type Tool } from '../../api/types';
 
 export function Kbd({ children }: { children: ReactNode }) {
@@ -54,8 +54,11 @@ export function Field({
 }
 
 const CONTROL = 'min-h-11 w-full rounded-md border bg-surface px-3 text-sm text-fg placeholder:text-muted';
-export function TextInput({ invalid, className = '', ...rest }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
+export function TextInput({ invalid, className = '', ...rest }: ComponentProps<'input'> & { invalid?: boolean }) {
   return <input className={`${CONTROL} ${invalid ? 'border-danger' : 'border-control'} ${className}`} aria-invalid={invalid || undefined} {...rest} />;
+}
+export function TextArea({ invalid, className = '', ...rest }: ComponentProps<'textarea'> & { invalid?: boolean }) {
+  return <textarea className={`${CONTROL} min-h-[5.5rem] resize-y py-2 ${invalid ? 'border-danger' : 'border-control'} ${className}`} aria-invalid={invalid || undefined} {...rest} />;
 }
 export function Select({ invalid, className = '', children, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { invalid?: boolean }) {
   return (

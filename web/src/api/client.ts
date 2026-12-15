@@ -73,7 +73,10 @@ export const api = {
   regenerateContract: (slug: string) => request<{ text: string; outdated: boolean }>('POST', `${p(slug)}/contract/regenerate`, {}),
 
   tasks: (slug: string) => request<{ tasks: TaskSummary[] }>('GET', `${p(slug)}/tasks`),
-  createTask: (slug: string, title: string) => request<{ task: TaskSummary; workspace: Workspace }>('POST', `${p(slug)}/tasks`, { title }),
+  createTask: (slug: string, title: string, goal?: string) =>
+    request<{ task: TaskSummary; workspace: Workspace }>('POST', `${p(slug)}/tasks`, goal && goal.trim() ? { title, goal } : { title }),
+  closeTask: (slug: string, id: string) => request<Workspace>('POST', `${p(slug)}/tasks/${id}/close`, {}),
+  reopenTask: (slug: string, id: string) => request<Workspace>('POST', `${p(slug)}/tasks/${id}/reopen`, {}),
   focusTask: (slug: string, id: string) => request<Workspace>('POST', `${p(slug)}/tasks/${id}/focus`, {}),
   handoffs: (slug: string, id: string) => request<{ task: string; handoffs: HistoryItem[] }>('GET', `${p(slug)}/tasks/${id}/handoffs`),
   handoff: (slug: string, id: string, file: string) =>

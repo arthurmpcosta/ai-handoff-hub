@@ -1,7 +1,7 @@
 ---
 id: T-001
 title: MVP do AI Handoff Hub
-status: open
+status: closed
 pipeline_version: 1
 current_stage: implementacao
 created_at: 2026-12-15T09:16:17.576Z

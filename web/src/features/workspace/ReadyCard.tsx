@@ -80,6 +80,9 @@ export function ReadyCard({ ctrl, ws, mode, refs, pasteHint }: { ctrl: Ctrl; ws:
             </>
           ) : (
             <>
+              {state.dzExternalChange && dz.status === 'idle' && (
+                <Notice tone="warning" title="A Dropzone foi alterada">Outra gravação substituiu o arquivo. O prompt anterior não vale mais; grave de novo para copiar um prompt atual.</Notice>
+              )}
               {dz.status === 'save_error' && <Notice tone="danger" title="Falha ao gravar na Dropzone">{dz.message}</Notice>}
               <Button ref={refs.dropzone} variant="primary" size="lg" block loading={dz.status === 'saving'} onClick={ctrl.saveDropzone}>
                 {dz.status === 'save_error' ? 'Tentar salvar novamente' : dz.status === 'saving' ? 'Salvando…' : 'Salvar na Dropzone'}

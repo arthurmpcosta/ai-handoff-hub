@@ -74,7 +74,7 @@ test('CLI ponta a ponta: init → task → pack → ingest → ... → concluíd
   r = aihub(['pack']);
   ok(r, 'pack claude-code');
   assert.equal(fs.readFileSync(clip, 'utf8'), 'intacto');
-  assert.match(r.stdout, /rode \/run/);
+  assert.match(r.stdout, /rode \/hub-run/);
 
   fs.mkdirSync(path.join(proj, '.ai-pipeline/inbox'), { recursive: true });
   fs.writeFileSync(path.join(proj, '.ai-pipeline/inbox/final.md'), handoff({ stage: 'implementacao', from: 'claude-code', sections: { 'Arquivos Alvo': 'a', Instruções: 'i', 'Critérios de Validação': 'v' } }));
@@ -116,7 +116,7 @@ import { tmpDir as tmp4 } from './helpers.js';
 
 async function runCli(argv, env) {
   const out = []; const err = [];
-  const code = await main4(argv, { cwd: process.cwd(), env: { ...process.env, ...env }, out: (s) => out.push(s), err: (s) => err.push(s) });
+  const code = await main4(argv, { cwd: process.cwd(), env: { ...process.env, ...env }, out: (s) => void out.push(s), err: (s) => void err.push(s) });
   return { code, out: out.join('\n'), err: err.join('\n') };
 }
 
@@ -125,24 +125,24 @@ t4('install-commands: instala, não sobrescreve em silêncio e respeita --force'
   const env = { AIHUB_CLAUDE_COMMANDS_DIR: dir };
   const first = await runCli(['install-commands'], env);
   assert4.equal(first.code, 0);
-  for (const f of ['pack', 'run', 'ingest', 'state', 'task']) assert4.ok(fs4.existsSync(path4.join(dir, `${f}.md`)), f);
-  assert4.match(fs4.readFileSync(path4.join(dir, 'run.md'), 'utf8'), /aihub stage start/);
+  for (const f of ['hub-pack', 'hub-run', 'hub-ingest', 'hub-state', 'hub-task']) assert4.ok(fs4.existsSync(path4.join(dir, `${f}.md`)), f);
+  assert4.match(fs4.readFileSync(path4.join(dir, 'hub-run.md'), 'utf8'), /aihub stage start/);
 
   const again = await runCli(['install-commands'], env);
   assert4.equal(again.code, 0);
   assert4.match(again.out, /já atualizado/);
 
-  fs4.writeFileSync(path4.join(dir, 'pack.md'), 'meu comando customizado');
+  fs4.writeFileSync(path4.join(dir, 'hub-pack.md'), 'meu comando customizado');
   const skipped = await runCli(['install-commands'], env);
   assert4.equal(skipped.code, 3);
   assert4.match(skipped.out, /PULADO/);
-  assert4.equal(fs4.readFileSync(path4.join(dir, 'pack.md'), 'utf8'), 'meu comando customizado');
+  assert4.equal(fs4.readFileSync(path4.join(dir, 'hub-pack.md'), 'utf8'), 'meu comando customizado');
 
   const dry = await runCli(['install-commands', '--force', '--dry-run'], env);
-  assert4.equal(fs4.readFileSync(path4.join(dir, 'pack.md'), 'utf8'), 'meu comando customizado');
+  assert4.equal(fs4.readFileSync(path4.join(dir, 'hub-pack.md'), 'utf8'), 'meu comando customizado');
   assert4.match(dry.out, /sobrescrito/);
 
   const forced = await runCli(['install-commands', '--force'], env);
   assert4.equal(forced.code, 0);
-  assert4.notEqual(fs4.readFileSync(path4.join(dir, 'pack.md'), 'utf8'), 'meu comando customizado');
+  assert4.notEqual(fs4.readFileSync(path4.join(dir, 'hub-pack.md'), 'utf8'), 'meu comando customizado');
 });

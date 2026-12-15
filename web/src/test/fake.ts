@@ -82,7 +82,7 @@ export function makeWs(over: Partial<Workspace> & { stageId?: string } = {}): Wo
     next_stage: stage && STAGES[i + 1] ? { id: STAGES[i + 1].id, label: STAGES[i + 1].label, tool: STAGES[i + 1].tool } : null,
     decisions_count: 3,
     last_handoff: { file: '003-analise-claude-web.md', seq: 3, stage: 'analise', tool: 'claude-web', mtime: new Date().toISOString(), bytes: 10, legacy: false },
-    claude_code: stage?.tool === 'claude-code' ? { command: '/run', status: 'waiting', started_at: null } : null,
+    claude_code: stage?.tool === 'claude-code' ? { command: '/hub-run', status: 'waiting', started_at: null } : null,
     git: { available: true, branch: 'main', ahead: 0, upstream: 'origin/main', changed_files: 0 },
     terminal: null,
   };

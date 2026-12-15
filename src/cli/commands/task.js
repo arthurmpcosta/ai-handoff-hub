@@ -1,5 +1,5 @@
 import { parse, projectRoot, printJson } from '../args.js';
-import { createTask, listTasks, switchTask, closeTask, requireActiveTask } from '../../core/task.js';
+import { createTask, listTasks, switchTask, closeTask, reopenTask, requireActiveTask } from '../../core/task.js';
 import { refreshState } from '../../core/state-writer.js';
 import { loadProject } from '../../core/project.js';
 import { AihubError } from '../../core/fsutil.js';
@@ -37,5 +37,11 @@ export async function run(argv, ctx) {
     refreshState(root, { resetNext: true });
     return ctx.out(`Tarefa ${id} encerrada. Em foco: ${loadProject(root).active_task ?? '(nenhuma)'}.`);
   }
-  throw new AihubError('Uso: aihub task new|list|switch|close', 'bad_args');
+  if (sub === 'reopen') {
+    if (!rest[0]) throw new AihubError('Uso: aihub task reopen <T-NNN>', 'bad_args');
+    const r = reopenTask(root, rest[0]);
+    refreshState(root, { resetNext: true });
+    return ctx.out(`Tarefa ${r.id} reaberta e em foco (etapa ${r.current_stage}).`);
+  }
+  throw new AihubError('Uso: aihub task new|list|switch|close|reopen', 'bad_args');
 }

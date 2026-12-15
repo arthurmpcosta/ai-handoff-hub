@@ -85,7 +85,7 @@ export function defaultNextStep(task, stage) {
   if (task.data.status !== 'open') return 'Tarefa encerrada. Abrir outra com `aihub task new` ou `aihub task switch`.';
   if (!stage) return 'Definir a etapa com `aihub stage set <id>`.';
   return stage.tool === 'claude-code'
-    ? 'Executar `/run` no Claude Code (lê este STATE e o último handoff).'
+    ? 'Executar `/hub-run` no Claude Code (lê este STATE e o último handoff).'
     : `Rodar \`aihub pack\` e colar o pacote em ${stage.tool}; depois colar o HANDOFF de volta no Hub.`;
 }
 

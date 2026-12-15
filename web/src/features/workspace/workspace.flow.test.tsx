@@ -262,7 +262,7 @@ describe('Workspace — Copy / Paste / Foco (D-025, D-028)', () => {
     pasteText(ENVELOPE);
     const hist = await screen.findByRole('button', { name: 'Ver histórico' });
     await waitFor(() => expect(hist).toHaveFocus());
-    expect(screen.getByText('Tarefa concluída')).toBeInTheDocument();
+    expect(screen.getByText(/Tarefa concluída/)).toBeInTheDocument();
   });
 
   it('não rouba o foco se o usuário o moveu de propósito', async () => {
@@ -288,23 +288,23 @@ describe('Workspace — Copy / Paste / Foco (D-025, D-028)', () => {
 });
 
 describe('Workspace — Claude Code, SSE e respostas obsoletas', () => {
-  it('Claude Code: mostra /run, projeto e tarefa; copia por gesto; paste é ignorado', async () => {
+  it('Claude Code: mostra /hub-run, projeto e tarefa; copia por gesto; paste é ignorado', async () => {
     const { server, writeText } = setup('implementacao');
     renderWs();
-    expect(await screen.findByLabelText('Comando')).toHaveTextContent('/run');
+    expect(await screen.findByLabelText('Comando')).toHaveTextContent('/hub-run');
     expect(screen.getByText('Aguardando execução no Claude Code')).toBeInTheDocument();
     expect(screen.getAllByText('T-001 · Primeira').length).toBeGreaterThan(0);
     pasteText(ENVELOPE);
     await flush();
     expect(server.count('POST', '/api/projects/demo/ingest')).toBe(0);
     expect(server.count('POST', '/api/projects/demo/pack')).toBe(0);
-    await userEvent.click(screen.getByRole('button', { name: /Copiar \/run/ }));
-    expect(writeText).toHaveBeenCalledWith('/run');
+    await userEvent.click(screen.getByRole('button', { name: /Copiar \/hub-run/ }));
+    expect(writeText).toHaveBeenCalledWith('/hub-run');
   });
 
   it('status "executando" e "concluído" só aparecem quando o servidor informa', async () => {
     const { world } = setup('implementacao');
-    world.ws = makeWs({ stageId: 'implementacao', claude_code: { command: '/run', status: 'running', started_at: '2026-01-01T10:00:00Z' } });
+    world.ws = makeWs({ stageId: 'implementacao', claude_code: { command: '/hub-run', status: 'running', started_at: '2026-01-01T10:00:00Z' } });
     renderWs();
     expect(await screen.findByText(/Executando desde/)).toBeInTheDocument();
   });
@@ -389,7 +389,7 @@ describe('Workspace — Claude Code, SSE e respostas obsoletas', () => {
       return { task: { id: 'T-001' }, workspace: world.ws };
     });
     renderWs();
-    await userEvent.type(await screen.findByLabelText('Título da tarefa'), 'Minha tarefa');
+    await userEvent.type(await screen.findByLabelText('Título *'), 'Minha tarefa');
     await userEvent.click(screen.getByRole('button', { name: 'Criar tarefa' }));
     await copyBtn();
     expect(server.last('POST', '/api/projects/demo/tasks')!.body).toEqual({ title: 'Minha tarefa' });

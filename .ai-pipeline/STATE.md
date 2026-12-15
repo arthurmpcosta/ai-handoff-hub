@@ -6,16 +6,13 @@
 - AI Handoff Hub (`ai-handoff-hub`)
 
 ## Tarefa ativa
-- T-001 — MVP do AI Handoff Hub (open)
-- Pipeline: v1
-- Último handoff: 004-uiux-chatgpt.md
+- (nenhuma tarefa em foco)
 
 ## Etapa atual → próxima
-- Atual: Implementação (`implementacao`) → claude-code
-- Próxima: —
+- —
 
 ## Próximo passo
-- Executar `/run` no Claude Code (lê este STATE e o último handoff).
+- Criar uma tarefa: `aihub task new "<título>"`.
 
 ## Bloqueios
 - (nenhum)

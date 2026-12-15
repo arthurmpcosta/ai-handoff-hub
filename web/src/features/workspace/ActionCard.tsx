@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
-import { Notice, TextInput, Field, EmptyState } from '../../components/ui/misc';
+import { Notice, EmptyState, Kbd } from '../../components/ui/misc';
+import { TaskCreateForm } from '../projects/TaskCreateForm';
 import { ReadyCard, type Refs } from './ReadyCard';
 import { ContextProfileSelect } from './ContextProfileSelect';
 import { ClaudeCodeCard } from './ClaudeCodeCard';
@@ -13,16 +14,23 @@ import type { useWorkspaceState } from '../../hooks/useWorkspaceState';
 type Ctrl = ReturnType<typeof useWorkspaceState>;
 
 /** Card principal: primeiro conteúdo interativo, um único CTA dominante por estado. */
-export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory }: { ctrl: Ctrl; ws: Workspace; pasteHint: boolean; onOpenHistory: () => void }) {
+export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory, onCreateTask, onReopenTask, onOpenSwitcher }: {
+  ctrl: Ctrl; ws: Workspace; pasteHint: boolean; onOpenHistory: () => void;
+  onCreateTask: (title: string, goal?: string) => Promise<unknown>;
+  onReopenTask: (id: string) => Promise<unknown>;
+  onOpenSwitcher: () => void;
+}) {
   const mode = ctrl.mode!;
   const { state } = ctrl;
   const card = useRef<HTMLDivElement>(null);
   const refs: Refs = { copy: useRef(null), dropzone: useRef(null), copyPrompt: useRef(null) };
   const runRef = useRef<HTMLButtonElement>(null);
   const historyRef = useRef<HTMLButtonElement>(null);
-  const [newTitle, setNewTitle] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false); // formulário inline (concluída/encerrada): estado de apresentação
+  const [actionError, setActionError] = useState<string | null>(null);
+  const busy = ctrl.contextBusy;
+  // ao mudar de tarefa/modo, o formulário inline recolhe
+  useEffect(() => { setCreating(false); setActionError(null); }, [ws.task?.id, mode]);
 
   // Foco no CTA da próxima etapa (D-025). Nunca rouba o foco se o usuário o moveu de propósito.
   const fr = state.focusRequest;
@@ -31,7 +39,7 @@ export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory }: { ctrl: Ctrl;
     const el = { copy: refs.copy, dropzone: refs.dropzone, copyPrompt: refs.copyPrompt, run: runRef, history: historyRef }[fr.target].current;
     if (!el) return; // ainda não montado; tenta de novo quando o modo mudar
     const ae = document.activeElement;
-    const free = !ae || ae === document.body || !document.contains(ae) || card.current?.contains(ae);
+    const free = fr.force || !ae || ae === document.body || !document.contains(ae) || card.current?.contains(ae);
     if (free) el.focus();
     ctrl.consumeFocus(fr.id);
   }, [fr, mode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -44,31 +52,46 @@ export function ActionCard({ ctrl, ws, pasteHint, onOpenHistory }: { ctrl: Ctrl;
   switch (mode) {
     case 'no_task':
       body = (
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!newTitle.trim()) return;
-            setCreating(true);
-            setCreateError(null);
-            try { await ctrl.createTask(newTitle.trim()); setNewTitle(''); } catch (err) { setCreateError((err as Error).message); } finally { setCreating(false); }
-          }}
-        >
-          <EmptyState title="Nenhuma tarefa em foco">Crie a primeira tarefa para começar o ciclo da pipeline.</EmptyState>
-          <Field label="Título da tarefa" error={createError}>{(p) => <TextInput id={p.id} invalid={p.invalid} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />}</Field>
-          <Button type="submit" variant="primary" size="lg" block loading={creating} disabled={!newTitle.trim()}>Criar tarefa</Button>
-        </form>
-      );
-      break;
-    case 'completed':
-      body = (
         <div className="flex flex-col gap-3">
-          <Notice tone="success" title="Tarefa concluída">Todas as etapas da pipeline foram salvas. Nada recomeça sozinho.</Notice>
-          <Button ref={historyRef} variant="primary" size="lg" block onClick={onOpenHistory}>Ver histórico</Button>
-          <p className="text-xs text-muted">Para uma nova tarefa, use o seletor (Ctrl K).</p>
+          <EmptyState title="Nenhuma tarefa em foco">{ws.tasks.length ? 'Crie uma tarefa para continuar, ou selecione uma existente.' : 'Crie a primeira tarefa para começar o ciclo da pipeline.'}</EmptyState>
+          <TaskCreateForm projectName={ws.project.name} pipelineVersion={ws.contract.pipeline_version} onSubmit={onCreateTask} autoFocus={false} blocked={busy} />
+          {ws.tasks.length > 0 && (
+            <Button variant="ghost" onClick={onOpenSwitcher} disabled={busy}>Selecionar tarefa existente <Kbd>Ctrl K</Kbd></Button>
+          )}
         </div>
       );
       break;
+    case 'completed':
+    case 'closed': {
+      const closed = mode === 'closed';
+      const lastStage = ws.pipeline?.stages.find((x) => x.id === ws.task?.current_stage)?.label ?? ws.task?.current_stage ?? '—';
+      body = creating ? (
+        <TaskCreateForm projectName={ws.project.name} pipelineVersion={ws.contract.pipeline_version} onSubmit={onCreateTask} onCancel={() => setCreating(false)} blocked={busy} />
+      ) : (
+        <div className="flex flex-col gap-3">
+          {closed
+            ? <Notice tone="info" title="Tarefa encerrada">O histórico permanece salvo. Reabrir não reinicia a pipeline.</Notice>
+            : <Notice tone="success" title="✓ Tarefa concluída">Todas as etapas foram concluídas. Nada recomeça sozinho.</Notice>}
+          <p className="break-anywhere text-sm font-medium">{ws.task?.id} · {ws.task?.title}</p>
+          {closed && <p className="text-sm text-muted">Última etapa: {lastStage}</p>}
+          {actionError && <p role="alert" className="text-sm font-medium text-danger">{actionError}</p>}
+          {closed ? (
+            <>
+              <Button variant="primary" size="lg" block disabled={busy} onClick={() => { setActionError(null); void onReopenTask(ws.task!.id).catch((e) => setActionError((e as Error).message)); }}>Reabrir tarefa</Button>
+              <Button block disabled={busy} onClick={() => setCreating(true)}>+ Nova tarefa</Button>
+              <Button ref={historyRef} variant="ghost" block onClick={onOpenHistory}>Ver histórico</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="primary" size="lg" block disabled={busy} onClick={() => setCreating(true)}>+ Nova tarefa</Button>
+              <Button ref={historyRef} block onClick={onOpenHistory}>Ver histórico</Button>
+            </>
+          )}
+          <p className="text-xs text-muted">Trocar tarefa · <Kbd>Ctrl K</Kbd></p>
+        </div>
+      );
+      break;
+    }
     case 'claude_code':
       body = <ClaudeCodeCard ref={runRef} ws={ws} />;
       break;
