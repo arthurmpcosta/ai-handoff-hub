@@ -1,0 +1,4 @@
+# Gerado pelo aihub: arquivos locais que não vão para o git
+inbox/
+tasks/*/packs/
+.lock

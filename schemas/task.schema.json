@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "task.md frontmatter",
+  "type": "object",
+  "required": ["id", "title", "status", "pipeline_version", "current_stage", "created_at"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^T-\\d{3,}$" },
+    "title": { "type": "string", "minLength": 1 },
+    "status": { "enum": ["open", "done", "closed"] },
+    "pipeline_version": { "type": "integer", "minimum": 1 },
+    "current_stage": { "type": ["string", "null"] },
+    "created_at": { "type": "string" },
+    "blockers": { "type": "array", "items": { "type": "string" } },
+    "legacy_handoffs": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

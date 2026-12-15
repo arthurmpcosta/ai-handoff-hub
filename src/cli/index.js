@@ -1,0 +1,84 @@
+import { AihubError } from '../core/fsutil.js';
+
+const COMMANDS = {
+  init: () => import('./commands/init.js'),
+  open: () => import('./commands/open.js'),
+  pack: () => import('./commands/pack.js'),
+  ingest: () => import('./commands/ingest.js'),
+  task: () => import('./commands/task.js'),
+  stage: () => import('./commands/stage.js'),
+  state: () => import('./commands/state.js'),
+  pipeline: () => import('./commands/pipeline.js'),
+  contract: () => import('./commands/contract.js'),
+};
+
+const HELP = `aihub — ponte local entre Gemini, ChatGPT, Claude Web e Claude Code
+
+Uso: aihub <comando> [opções]
+
+  init [pasta]            cria .ai-pipeline/ e registra o projeto  (--name --slug --preset --claude-md)
+  open                    sobe o Hub local (Fase 2)
+  pack [--profile p]      monta o pacote da etapa atual e copia  (--no-copy --print --out arq)
+  ingest [arq|-]          valida e grava um handoff; sem argumento, processa inbox/  (--dry-run)
+  task new|list|switch|close
+  stage status|next|back|set <id>
+  state show|refresh|compact|edit
+  pipeline show|edit|save-preset <nome>
+  contract [--copy]       regenera CONTRACT.md
+
+Opções globais: --json  --cwd <pasta>
+`;
+
+/**
+ * Entrada da CLI. `ctx` permite injetar cwd/env/streams em testes.
+ * @returns {Promise<number>} código de saída
+ */
+export async function main(argv, ctx = {}) {
+  const c = {
+    cwd: ctx.cwd ?? process.cwd(),
+    env: ctx.env ?? process.env,
+    out: ctx.out ?? ((s) => void process.stdout.write(s + '\n')),
+    err: ctx.err ?? ((s) => void process.stderr.write(s + '\n')),
+    stdin: ctx.stdin ?? (() => readStdin()),
+    isTTY: ctx.isTTY ?? Boolean(process.stdin.isTTY),
+    confirm: ctx.confirm ?? askYesNo,
+  };
+  const [name, ...rest] = argv;
+  if (!name || name === '-h' || name === '--help' || name === 'help') {
+    c.out(HELP);
+    return name ? 0 : 1;
+  }
+  const loader = COMMANDS[name];
+  if (!loader) {
+    c.err(`Comando desconhecido: ${name}\n\n${HELP}`);
+    return 1;
+  }
+  try {
+    const { run } = await loader();
+    const code = await run(rest, c);
+    return typeof code === 'number' ? code : 0;
+  } catch (e) {
+    if (e instanceof AihubError) {
+      c.err(`erro: ${e.message}`);
+      return e.code === 'invalid_handoff' ? 2 : 1;
+    }
+    if (e?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || e?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      c.err(`erro: ${e.message}`);
+      return 1;
+    }
+    throw e;
+  }
+}
+
+async function askYesNo(question) {
+  const rl = (await import('node:readline/promises')).createInterface({ input: process.stdin, output: process.stdout });
+  const a = (await rl.question(question + ' [s/N] ')).trim().toLowerCase();
+  rl.close();
+  return a === 's' || a === 'y';
+}
+
+async function readStdin() {
+  const chunks = [];
+  for await (const ch of process.stdin) chunks.push(ch);
+  return Buffer.concat(chunks).toString('utf8');
+}

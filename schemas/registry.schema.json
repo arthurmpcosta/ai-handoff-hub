@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "~/.ai-hub/projects.json",
+  "type": "object",
+  "required": ["version", "projects"],
+  "properties": {
+    "version": { "const": 1 },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slug", "name", "path", "last_access"],
+        "properties": {
+          "slug": { "type": "string" },
+          "name": { "type": "string" },
+          "path": { "type": "string" },
+          "last_access": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

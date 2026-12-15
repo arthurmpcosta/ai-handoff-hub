@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "stages": [
+    { "id": "previa", "label": "Prévia", "tool": "gemini", "role": "Esboçar arquitetura inicial", "template": "templates/previa.md", "required_sections": ["Objetivo", "Proposta", "Dúvidas"], "context_profile": "default", "token_limit": 100000 },
+    { "id": "analise", "label": "Análise & Fluxograma", "tool": "claude-web", "role": "Análise crítica e fluxograma", "template": "templates/analise.md", "required_sections": ["Decisões Travadas", "Fluxograma", "Pontos de Atenção"], "context_profile": "default", "token_limit": 150000 },
+    { "id": "revisao", "label": "Revisão", "tool": "gemini", "role": "Validar trade-offs", "template": "templates/revisao.md", "required_sections": ["Aprovado", "Ajustes", "Decisões Travadas"], "context_profile": "default", "token_limit": 100000 },
+    { "id": "uiux", "label": "UI/UX", "tool": "chatgpt", "role": "Desenhar interface", "template": "templates/uiux.md", "required_sections": ["Telas", "Fluxos", "Componentes", "Critérios de Validação"], "context_profile": "frontend", "token_limit": 120000 },
+    { "id": "implementacao", "label": "Implementação", "tool": "claude-code", "role": "Implementar e validar", "template": "templates/implementacao.md", "required_sections": ["Arquivos Alvo", "Instruções", "Critérios de Validação"], "context_profile": "full", "token_limit": null }
+  ]
+}

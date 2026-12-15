@@ -1,0 +1,40 @@
+import { execFileSync } from 'node:child_process';
+import { isSecretPath, redactSecrets } from './secrets-filter.js';
+
+function git(root, args) {
+  try {
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+  } catch {
+    return null;
+  }
+}
+
+export const isRepo = (root) => git(root, ['rev-parse', '--is-inside-work-tree'])?.trim() === 'true';
+
+export function branch(root) {
+  if (!isRepo(root)) return null;
+  return git(root, ['rev-parse', '--abbrev-ref', 'HEAD'])?.trim() || git(root, ['symbolic-ref', '--short', 'HEAD'])?.trim() || null;
+}
+
+/** Commits locais não enviados ao upstream; null se não há upstream/repositório. */
+export function unpushedCommits(root) {
+  const out = git(root, ['rev-list', '--count', '@{u}..HEAD']);
+  return out == null ? null : Number(out.trim());
+}
+
+const MAX_DIFF = 200_000;
+
+/** Diff do working tree (sem arquivos secretos, com redação de tokens). null fora de um repositório. */
+export function workingDiff(root) {
+  if (!isRepo(root)) return null;
+  const hasHead = git(root, ['rev-parse', '--verify', 'HEAD']) != null;
+  const raw = (hasHead ? git(root, ['diff', 'HEAD']) : `${git(root, ['diff', '--cached']) ?? ''}${git(root, ['diff']) ?? ''}`) ?? '';
+  const chunks = raw.split(/^(?=diff --git )/m).filter(Boolean);
+  const kept = chunks.filter((c) => {
+    const m = /^diff --git a\/(.+?) b\//.exec(c);
+    return !(m && isSecretPath(m[1]));
+  });
+  let text = redactSecrets(kept.join('')).text;
+  if (text.length > MAX_DIFF) text = text.slice(0, MAX_DIFF) + '\n[... diff truncado ...]\n';
+  return text;
+}

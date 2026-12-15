@@ -1,0 +1,32 @@
+{
+  "slug": "ai-handoff-hub",
+  "name": "AI Handoff Hub",
+  "created_at": "2026-12-15T09:16:01.135Z",
+  "active_task": "T-001",
+  "contract_version": 1,
+  "profiles": {
+    "default": {
+      "include": [
+        "src/**",
+        "README.md"
+      ],
+      "exclude": [
+        "**/*.test.*"
+      ],
+      "diff": true
+    },
+    "frontend": {
+      "include": [
+        "web/**",
+        "src/server/routes/**"
+      ],
+      "diff": true
+    },
+    "full": {
+      "include": [
+        "**"
+      ],
+      "diff": true
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "project.json",
+  "type": "object",
+  "required": ["slug", "name", "created_at", "active_task", "profiles"],
+  "properties": {
+    "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "name": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string" },
+    "active_task": { "type": ["string", "null"], "pattern": "^T-\\d{3,}$" },
+    "contract_version": { "type": ["integer", "null"], "minimum": 1 },
+    "profiles": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["include"],
+        "properties": {
+          "include": { "type": "array", "items": { "type": "string" } },
+          "exclude": { "type": "array", "items": { "type": "string" } },
+          "diff": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
