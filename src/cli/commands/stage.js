@@ -2,6 +2,7 @@ import { parse, projectRoot, printJson } from '../args.js';
 import { requireActiveTask, loadTaskPipeline } from '../../core/task.js';
 import { setTaskStage } from '../../core/state-writer.js';
 import { getStage, nextStageId, previousStageId } from '../../core/pipeline.js';
+import { markRunning } from '../../core/run.js';
 import { AihubError } from '../../core/fsutil.js';
 
 export async function run(argv, ctx) {
@@ -37,5 +38,12 @@ export async function run(argv, ctx) {
     setTaskStage(root, task.id, arg);
     return ctx.out(`Etapa: ${arg}`);
   }
-  throw new AihubError('Uso: aihub stage status|next|back|set <id>', 'bad_args');
+  if (sub === 'start') {
+    // Chamado pelo /run: é o único sinal de "executando" que o Hub mostra (004: nada fictício).
+    const s = cur ? getStage(pipeline, cur) : null;
+    if (!s || s.tool !== 'claude-code') throw new AihubError('A etapa atual não é do Claude Code.', 'bad_stage');
+    markRunning(root, { task: task.id, stage: s.id });
+    return ctx.out(`Execução marcada: ${task.id} / ${s.id}`);
+  }
+  throw new AihubError('Uso: aihub stage status|next|back|set <id>|start', 'bad_args');
 }

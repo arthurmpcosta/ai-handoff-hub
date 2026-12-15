@@ -1,8 +1,13 @@
 import { AihubError } from '../core/fsutil.js';
+import { notifyTerminal } from '../core/hub-client.js';
+
+// Comandos ligados a um projeto avisam o Hub (se estiver rodando) onde o terminal está.
+const NOTIFY = new Set(['pack', 'ingest', 'task', 'stage', 'state', 'pipeline', 'contract']);
 
 const COMMANDS = {
   init: () => import('./commands/init.js'),
   open: () => import('./commands/open.js'),
+  serve: () => import('./commands/serve.js'),
   pack: () => import('./commands/pack.js'),
   ingest: () => import('./commands/ingest.js'),
   task: () => import('./commands/task.js'),
@@ -17,11 +22,12 @@ const HELP = `aihub — ponte local entre Gemini, ChatGPT, Claude Web e Claude C
 Uso: aihub <comando> [opções]
 
   init [pasta]            cria .ai-pipeline/ e registra o projeto  (--name --slug --preset --claude-md)
-  open                    sobe o Hub local (Fase 2)
+  open [--port n]         sobe o Hub local e abre o navegador  (--no-browser)
+  serve                   igual a open, sem navegador
   pack [--profile p]      monta o pacote da etapa atual e copia  (--no-copy --print --out arq)
   ingest [arq|-]          valida e grava um handoff; sem argumento, processa inbox/  (--dry-run)
   task new|list|switch|close
-  stage status|next|back|set <id>
+  stage status|next|back|set <id>|start
   state show|refresh|compact|edit
   pipeline show|edit|save-preset <nome>
   contract [--copy]       regenera CONTRACT.md
@@ -56,6 +62,7 @@ export async function main(argv, ctx = {}) {
   try {
     const { run } = await loader();
     const code = await run(rest, c);
+    if (NOTIFY.has(name)) await notifyTerminal(c.env, c.cwd);
     return typeof code === 'number' ? code : 0;
   } catch (e) {
     if (e instanceof AihubError) {

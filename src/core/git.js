@@ -38,3 +38,11 @@ export function workingDiff(root) {
   if (text.length > MAX_DIFF) text = text.slice(0, MAX_DIFF) + '\n[... diff truncado ...]\n';
   return text;
 }
+
+/** Sinais de git para o Hub; campos indisponíveis ficam null (nunca inventados). */
+export function gitSignals(root) {
+  if (!isRepo(root)) return { available: false, branch: null, ahead: null, upstream: null, changes: [] };
+  const upstream = git(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])?.trim() || null;
+  const changes = (git(root, ['status', '--porcelain']) ?? '').split(/\r?\n/).filter(Boolean).slice(0, 100);
+  return { available: true, branch: branch(root), upstream, ahead: upstream ? unpushedCommits(root) : null, changes };
+}

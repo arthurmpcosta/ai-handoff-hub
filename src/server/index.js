@@ -1,0 +1,134 @@
+import http from 'node:http';
+import path from 'node:path';
+import { URL } from 'node:url';
+import { TOOL_ROOT, PIPELINE_DIR, pipelinePath } from '../core/paths.js';
+import { exists, withLock } from '../core/fsutil.js';
+import { findProject } from '../core/registry.js';
+import { writeServerInfo, clearServerInfo, DEFAULT_PORT } from '../core/hub-client.js';
+import { Router, HttpError, readJsonBody, sendJson, toErrorResponse } from './http.js';
+import { SseHub } from './sse.js';
+import { WatcherManager } from './watcher.js';
+import { serveStatic } from './static.js';
+import * as projects from './routes/projects.js';
+import * as pipeline from './routes/pipeline.js';
+import * as tasks from './routes/tasks.js';
+import * as pack from './routes/pack.js';
+import * as ingest from './routes/ingest.js';
+
+export const SERVICE = 'ai-handoff-hub';
+
+/**
+ * Servidor local do Hub: REST + SSE + watcher. Escuta só em loopback, sem login (D-017/002 §7.3).
+ * Defesas: validação do cabeçalho Host (DNS rebinding) e de Origin nas escritas (CSRF de outros sites).
+ * @param {{env?:object, host?:string, port?:number, strictPort?:boolean, staticDir?:string|null, publish?:boolean, debounceMs?:number}} opts
+ */
+export function createHub(opts = {}) {
+  const env = opts.env ?? process.env;
+  const host = opts.host ?? '127.0.0.1';
+  const staticDir = opts.staticDir === undefined ? path.join(TOOL_ROOT, 'web', 'dist') : opts.staticDir;
+  const extra = (env.AIHUB_ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+
+  const sse = new SseHub();
+  const watchers = new WatcherManager((slug, data) => sse.broadcast(slug, 'changed', data), { debounceMs: opts.debounceMs });
+  const app = {
+    env,
+    sse,
+    terminal: null,
+    locked: (root, fn) => withLock(pipelinePath(root, '.lock'), fn),
+  };
+
+  sse.onConnect = (slug) => {
+    const p = slug !== '*' && findProject(slug, env);
+    if (p) watchers.watch(slug, p.path);
+  };
+  sse.onDisconnect = (slug) => {
+    if (slug !== '*' && sse.count(slug) === 0) watchers.unwatch(slug);
+  };
+
+  const router = new Router();
+  let boundPort = null;
+  router.add('GET', '/api/health', () => ({ ok: true, service: SERVICE, pid: process.pid, port: boundPort, started_at: startedAt }));
+  for (const m of [projects, pipeline, tasks, pack, ingest]) m.register(router, app);
+  const startedAt = new Date().toISOString();
+
+  const extraHosts = (env.AIHUB_ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const allowedHost = (h) =>
+    Boolean(h) && (['127.0.0.1', 'localhost', '[::1]'].some((n) => h === `${n}:${boundPort}`) || extraHosts.includes(h));
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`);
+      if (!allowedHost(req.headers.host)) throw new HttpError(403, 'bad_host', 'Host não permitido (o Hub atende só em localhost).');
+
+      const writes = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+      const origin = req.headers.origin;
+      if (writes && origin && origin !== `http://${req.headers.host}` && !extra.includes(origin)) {
+        throw new HttpError(403, 'bad_origin', 'Origem não permitida.');
+      }
+
+      if (url.pathname === '/api/events' && req.method === 'GET') {
+        const slug = url.searchParams.get('project');
+        if (!slug) throw new HttpError(400, 'bad_args', 'Parâmetro "project" obrigatório (use * para eventos globais).');
+        if (slug !== '*' && !findProject(slug, env)) throw new HttpError(404, 'unknown_project', `Projeto "${slug}" não encontrado.`);
+        sse.connect(req, res, slug);
+        return;
+      }
+
+      if (url.pathname.startsWith('/api/')) {
+        const { handler, params, methodNotAllowed } = router.match(req.method, url.pathname);
+        if (!handler) throw new HttpError(methodNotAllowed ? 405 : 404, methodNotAllowed ? 'method_not_allowed' : 'not_found', 'Rota inexistente.');
+        const ctx = { params, query: url.searchParams, app, body: {} };
+        if (params.slug) {
+          const entry = findProject(params.slug, env);
+          if (!entry) throw new HttpError(404, 'unknown_project', `Projeto "${params.slug}" não encontrado.`);
+          if (!exists(path.join(entry.path, PIPELINE_DIR, 'project.json'))) throw new HttpError(409, 'project_missing', `A pasta do projeto não tem mais .ai-pipeline/ (${entry.path}).`);
+          ctx.root = entry.path;
+        }
+        if (writes) ctx.body = await readJsonBody(req);
+        const result = await handler(ctx);
+        if (result && typeof result === 'object' && 'status' in result && 'body' in result) sendJson(res, result.status, result.body);
+        else sendJson(res, 200, result ?? { ok: true });
+        return;
+      }
+
+      if (req.method === 'GET' && serveStatic(req, res, url.pathname, staticDir)) return;
+      throw new HttpError(404, 'not_found', 'Não encontrado.');
+    } catch (e) {
+      const { status, error } = toErrorResponse(e);
+      if (status === 500) process.stderr.write(`[aihub] ${e?.stack ?? e}\n`);
+      if (!res.headersSent) sendJson(res, status, { error });
+      else res.end();
+    }
+  });
+
+  async function listen() {
+    const preferred = opts.port ?? (Number(env.AIHUB_PORT) || DEFAULT_PORT);
+    const tries = opts.strictPort || preferred === 0 ? 1 : 20;
+    for (let i = 0; i < tries; i++) {
+      try {
+        await new Promise((resolve, reject) => {
+          server.once('error', reject);
+          server.listen(preferred + i, host, () => {
+            server.off('error', reject);
+            resolve();
+          });
+        });
+        boundPort = server.address().port;
+        if (opts.publish !== false) writeServerInfo(env, { port: boundPort, pid: process.pid, started_at: startedAt });
+        return boundPort;
+      } catch (e) {
+        if (e.code !== 'EADDRINUSE' || i === tries - 1) throw e;
+      }
+    }
+  }
+
+  async function close() {
+    watchers.close();
+    sse.close();
+    clearServerInfo(env);
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+  }
+
+  return { server, app, watchers, sse, listen, close, get port() { return boundPort; }, get url() { return `http://127.0.0.1:${boundPort}`; } };
+}

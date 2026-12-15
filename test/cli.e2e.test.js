@@ -93,10 +93,9 @@ test('CLI ponta a ponta: init → task → pack → ingest → ... → concluíd
   rm(home);
 });
 
-test('CLI: comandos desconhecidos e `open` (Fase 2) retornam erro', () => {
+test('CLI: comando desconhecido falha e --help sai com 0', () => {
   const run = (a) => spawnSync(process.execPath, [BIN, ...a], { encoding: 'utf8' });
   assert.equal(run(['xyz']).status, 1);
-  assert.equal(run(['open']).status, 2);
   assert.equal(run(['--help']).status, 0);
 });
 

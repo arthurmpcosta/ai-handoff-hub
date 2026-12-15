@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PIPELINE_DIR, pipelinePath, TOOL_ROOT } from './paths.js';
-import { exists, readText, writeFileAtomic, AihubError } from './fsutil.js';
+import { exists, readText, writeFileAtomic, validateSchema, AihubError } from './fsutil.js';
 import { checkPipeline, loadPreset } from './pipeline.js';
 import { slugify } from './project.js';
 import { generateContract } from './contract.js';
@@ -42,6 +42,8 @@ export function scaffoldProject(root, { name, slug, pipeline, profiles = DEFAULT
   fs.mkdirSync(pipelinePath(root, 'tasks'), { recursive: true });
 
   const project = { slug: finalSlug, name: finalName, created_at: now.toISOString(), active_task: null, contract_version: pl.version, profiles };
+  const projErrs = validateSchema('project', project);
+  if (projErrs.length) throw new AihubError(`Projeto inválido: ${projErrs.join('; ')}`, 'invalid_project');
   put('project.json', JSON.stringify(project, null, 2) + '\n');
   put('pipeline.json', JSON.stringify(pl, null, 2) + '\n');
   put('CONTRACT.md', generateContract(project, pl));

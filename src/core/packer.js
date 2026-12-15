@@ -53,7 +53,7 @@ const FALLBACK_TEMPLATE = '# Etapa: {{stage_label}} ({{tool}})\n\n{{state}}\n\n{
  * Monta o pacote da etapa atual da tarefa em foco: STATE + DECISIONS + último handoff + diff
  * + arquivos do perfil, renderizados no template da etapa (002 §6.4).
  */
-export function buildPack(root, { profile } = {}) {
+export function buildPack(root, { profile, attachment } = {}) {
   const project = loadProject(root);
   const task = requireActiveTask(root);
   if (task.data.status !== 'open' || !task.data.current_stage) throw new AihubError(`${task.data.id} está encerrada.`, 'task_closed');
@@ -89,7 +89,12 @@ export function buildPack(root, { profile } = {}) {
     files: files.length ? `## Arquivos (perfil \`${profileName}\`)\n\n${files.map((f) => `### ${f.path}\n\n${fenced('', f.content)}`).join('\n\n')}` : `## Arquivos (perfil \`${profileName}\`)\n\n(nenhum arquivo casou com o perfil)`,
     required_sections: stage.required_sections.map((s) => `- ${s}`).join('\n'),
   };
-  const text = tpl.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
+  if (attachment) {
+    // Modo "só o prompt" (Dropzone): o contexto pesado vai no arquivo anexo.
+    for (const k of ['decisions', 'last_handoff', 'diff', 'files']) vars[k] = '';
+    vars.state = `> O contexto completo (STATE, DECISIONS, último handoff, diff e arquivos do perfil \`${profileName}\`) está no arquivo anexo **${attachment}**. Leia-o inteiro antes de responder.`;
+  }
+  const text = tpl.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m)).replace(/\n{3,}/g, '\n\n');
   const tokens = estimateTokens(text);
   return {
     text,

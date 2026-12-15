@@ -50,7 +50,7 @@ export class AihubError extends Error {
 }
 
 /** Exclusão mútua simples entre processos (CLI e servidor) sobre .ai-pipeline/. */
-export function withLock(lockFile, fn, { timeoutMs = 5000 } = {}) {
+export function withLock(lockFile, fn, { timeoutMs = Number(process.env.AIHUB_LOCK_TIMEOUT_MS) || 5000 } = {}) {
   const start = Date.now();
   fs.mkdirSync(path.dirname(lockFile), { recursive: true });
   for (;;) {

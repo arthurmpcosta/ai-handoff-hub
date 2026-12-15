@@ -5,6 +5,7 @@ import { exists, readText, writeFileAtomic, AihubError } from './fsutil.js';
 import { loadProject } from './project.js';
 import { getStage } from './pipeline.js';
 import { readTask, writeTask, loadTaskPipeline } from './task.js';
+import { clearRun } from './run.js';
 
 /**
  * ÚNICO escritor de STATE.md e DECISIONS.md (D-003/D-005). Servidor e CLI chamam estas funções;
@@ -194,5 +195,6 @@ export function setTaskStage(root, taskId, stageId) {
   const pipeline = loadTaskPipeline(root, taskId);
   if (stageId && !getStage(pipeline, stageId)) throw new AihubError(`Etapa "${stageId}" não existe na pipeline v${pipeline.version}.`, 'bad_stage');
   writeTask(root, taskId, { ...t.data, current_stage: stageId, status: stageId ? 'open' : 'done' }, t.body);
+  clearRun(root);
   if (loadProject(root).active_task === taskId) refreshState(root, { resetNext: true });
 }

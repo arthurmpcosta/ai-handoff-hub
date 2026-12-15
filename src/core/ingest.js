@@ -8,6 +8,7 @@ import { readTask, writeTask, loadTaskPipeline, listHandoffs } from './task.js';
 import { parseHandoff } from './handoff-parser.js';
 import { validateHandoff, buildReformatRequest } from './validator.js';
 import { appendDecisions, refreshState } from './state-writer.js';
+import { clearRun } from './run.js';
 
 const DECISION_TOKEN = /\bD-(?:NEW|\d{3,})\b/i;
 
@@ -61,6 +62,7 @@ export function ingestHandoff(root, text, { dryRun = false, date } = {}) {
     const content = rewriteDecisionIds(parsed.raw, parsed.decisions, assigned);
     writeFileAtomic(path.join(task.dir, 'handoffs', file), content + '\n');
     writeTask(root, task.data.id, { ...task.data, current_stage: to, status: to ? 'open' : 'done' }, task.body);
+    clearRun(root);
     refreshState(root, { resetNext: true });
     return { ok: true, file, seq, stage: stageId, to, decisions: assigned, warnings: result.warnings };
   };

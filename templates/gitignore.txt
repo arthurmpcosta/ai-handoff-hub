@@ -2,3 +2,4 @@
 inbox/
 tasks/*/packs/
 .lock
+run.json
