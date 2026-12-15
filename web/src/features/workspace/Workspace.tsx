@@ -83,7 +83,7 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
     setOpening(target);
     setOpenError(null);
     api.openIn(slug, target)
-      .then(() => toast({ folder: 'Abertura da pasta solicitada.', dropzone: 'Abertura da pasta da Dropzone solicitada.', vscode: 'Abertura do VS Code solicitada.' }[target], 'info'))
+      .then(() => toast({ folder: 'Solicitado ao sistema abrir a pasta.', dropzone: 'Solicitado ao sistema abrir a Dropzone.', vscode: 'Solicitado ao sistema abrir o VS Code.' }[target], 'info'))
       .catch((e) => {
         const err = e instanceof ApiError ? e : null;
         setOpenError({ target, code: err?.code ?? 'error', message: err?.message ?? 'Não foi possível concluir a abertura.', settingsPath: (err?.details as { settings_path?: string } | undefined)?.settings_path });

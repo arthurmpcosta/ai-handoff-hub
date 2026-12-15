@@ -29,4 +29,6 @@ Seções obrigatórias (títulos `##`):
 
 {{required_sections}}
 
+**Restrições aplicáveis:** liste os IDs das decisões anteriores (D-NNN) que restringem a implementação, numa linha `Restrições aplicáveis: D-…` (ou numa seção `## Restrições Aplicáveis`).
+
 Decisões novas em `## Decisões Travadas` como `- D-NEW: texto` (não numere).

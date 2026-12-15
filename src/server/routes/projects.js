@@ -80,13 +80,13 @@ export function register(router, app) {
     return { projects, last: projects.find((p) => p.available)?.slug ?? null };
   });
 
-  router.add('GET', '/api/projects/:slug', ({ root }) => buildWorkspace(root, { terminal: app.terminal }));
-  router.add('GET', '/api/projects/:slug/workspace', ({ root }) => buildWorkspace(root, { terminal: app.terminal }));
+  router.add('GET', '/api/projects/:slug', ({ root }) => buildWorkspace(root, { terminal: app.terminal, env: app.env }));
+  router.add('GET', '/api/projects/:slug/workspace', ({ root }) => buildWorkspace(root, { terminal: app.terminal, env: app.env }));
 
   // Abrir = marcar como recente (e devolver o retrato do Workspace).
   router.add('POST', '/api/projects/:slug/open', async ({ params, root }) => {
     await touchProjectAsync(params.slug, env);
-    return buildWorkspace(root, { terminal: app.terminal });
+    return buildWorkspace(root, { terminal: app.terminal, env: app.env });
   });
 
   // Abrir pasta existente: só registra se já houver .ai-pipeline/ (002 §5.2); senão, o Wizard.
@@ -183,5 +183,5 @@ export function register(router, app) {
     app.sse.broadcast('*', 'terminal', { terminal: { ...app.terminal } });
     return { ok: true };
   });
-  router.add('GET', '/api/terminal', () => ({ terminal: app.terminal }));
+  router.add('GET', '/api/terminal', () => ({ terminal: app.terminal, env: app.env }));
 }

@@ -63,7 +63,7 @@ test('server.json recebe token e (em POSIX) modo 0600; clearServerInfo só remov
 test('aihub open em segundo plano libera o terminal; stop encerra por shutdown; restart sobe outro PID; sem servidor duplicado', async () => {
   const home = tmpDir('aihub-home-');
   const root = tmpDir('aihub-bg-');
-  const env = { ...process.env, AIHUB_HOME: home, AIHUB_PORT: '0' };
+  const env = { ...process.env, AIHUB_HOME: home, AIHUB_PORT: '0', AIHUB_CLAUDE_COMMANDS_DIR: path.join(home, 'claude-commands') }; // D-135: isola o aviso de slash commands do ~/.claude real
   let pids = [];
   try {
     assert.equal(spawnSync(process.execPath, [BIN, 'init', '--name', 'Bg', '--slug', 'bg', '--no-claude-md'], { cwd: root, env }).status, 0);

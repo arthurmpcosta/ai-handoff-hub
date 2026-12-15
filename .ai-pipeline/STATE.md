@@ -6,7 +6,7 @@
 - AI Handoff Hub (`ai-handoff-hub`)
 
 ## Tarefa ativa
-- T-004 — Polimento Operacional e Higiene (done)
+- T-005 — Economia de Contexto no Claude Code (done)
 - Pipeline: v1
 - Último handoff: 005-implementacao-claude-code.md
 

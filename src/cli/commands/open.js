@@ -9,6 +9,7 @@ import { globalDir, TOOL_ROOT } from '../../core/paths.js';
 import { buildVersion } from '../../core/version.js';
 import { AihubError } from '../../core/fsutil.js';
 import { createHub } from '../../server/index.js';
+import { commandsStatus } from '../../core/commands-status.js';
 
 function openBrowser(url) {
   const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
@@ -35,6 +36,17 @@ function spawnBackground(ctx, { root, port }) {
   }
 }
 
+/** D-132/D-135: avisa se os hub-*.md instalados divergem dos que acompanham a ferramenta. */
+function warnOutdatedCommands(ctx) {
+  try {
+    const c = commandsStatus(ctx.env);
+    if (c.needs_update) {
+      const what = [...c.outdated.map((f) => `${f} (desatualizado)`), ...c.missing.map((f) => `${f} (ausente)`)].join(', ');
+      ctx.out(`AVISO: slash commands em ${c.dir} diferem dos da ferramenta: ${what}. Rode \`aihub install-commands --force\`.`);
+    }
+  } catch { /* o aviso é opcional */ }
+}
+
 /**
  * aihub open: sobe o Hub em segundo plano (padrão, libera o terminal), reaproveita o que já roda e abre o navegador.
  * `--foreground` mantém o processo preso ao terminal; `aihub serve` é sempre em primeiro plano, sem navegador (D-035).
@@ -58,6 +70,7 @@ export async function run(argv, ctx, { serveOnly = false } = {}) {
   const reuse = async (existing) => {
     const url = `http://127.0.0.1:${existing.port}${suffix}`;
     ctx.out(`Hub já está rodando: ${url}`);
+    warnOutdatedCommands(ctx);
     const local = buildVersion();
     if (existing.health?.version && existing.health.version !== local) {
       ctx.out(`AVISO: o Hub em execução é a versão ${existing.health.version}, mas o código local é ${local}. Rode \`aihub restart\` para atualizar.`);
@@ -77,6 +90,7 @@ export async function run(argv, ctx, { serveOnly = false } = {}) {
     if (root) hub.app.terminal = { slug, path: root, at: new Date().toISOString() };
     const url = `http://127.0.0.1:${bound}${suffix}`;
     ctx.out(`Hub em ${url}  (Ctrl+C para encerrar)`);
+    warnOutdatedCommands(ctx);
     if (browser) openBrowser(url);
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
@@ -94,6 +108,7 @@ export async function run(argv, ctx, { serveOnly = false } = {}) {
     if (!hub) throw new AihubError(`O Hub não respondeu em 5 s. Veja o log: ${serverLogFile(ctx.env)}`, 'hub_start_failed');
     const url = `http://127.0.0.1:${hub.port}${suffix}`;
     ctx.out(`Hub em ${url}  (segundo plano, PID ${hub.pid}; encerre com \`aihub stop\`)`);
+    warnOutdatedCommands(ctx);
     if (browser) openBrowser(url);
     return 0;
   });

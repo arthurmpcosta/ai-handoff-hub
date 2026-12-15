@@ -8,7 +8,7 @@ import { readTask, writeTask, loadTaskPipeline, listHandoffs } from './task.js';
 import { parseHandoff } from './handoff-parser.js';
 import { validateHandoff, buildReformatRequest } from './validator.js';
 import { appendDecisions, refreshState } from './state-writer.js';
-import { clearRun } from './run.js';
+import { clearRun, clearTaskRun } from './run.js';
 
 const DECISION_TOKEN = /\bD-(?:NEW|\d{3,})\b/i;
 
@@ -56,12 +56,13 @@ export function ingestCore(root, text, { dryRun = false, date } = {}) {
 
   const seq = Math.max(0, ...listHandoffs(root, task.data.id).map((f) => Number(f.slice(0, 3)))) + 1;
   const file = `${String(seq).padStart(3, '0')}-${stageId}-${parsed.meta.from}.md`;
-  const origin = `${stage.label} (${parsed.meta.from})`;
+  const origin = `${task.data.id} · ${stage.label} (${parsed.meta.from})`; // D-122
   const assigned = appendDecisions(root, parsed.decisions, { origin, date });
   const content = rewriteDecisionIds(parsed.raw, parsed.decisions, assigned);
   writeFileAtomic(path.join(task.dir, 'handoffs', file), content + '\n');
   writeTask(root, task.data.id, { ...task.data, current_stage: to, status: to ? 'open' : 'done' }, task.body);
   clearRun(root);
+  clearTaskRun(root, task.data.id); // D-128: checkpoints efêmeros só somem depois da ingestão aceita
   refreshState(root, { resetNext: true });
   return { ok: true, file, seq, stage: stageId, to, decisions: assigned, warnings: result.warnings };
 }

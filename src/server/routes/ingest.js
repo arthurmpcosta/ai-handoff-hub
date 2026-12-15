@@ -39,7 +39,7 @@ export function register(router, app) {
       // Resposta perdida: o mesmo texto já foi gravado e a etapa avançou -> devolve o resultado, sem reescrever.
       if (!r.ok && prev && Date.now() - prev.at < REPLAY_TTL_MS && r.errors.some((e) => e.code === 'wrong_stage')) return { ...prev.result, replayed: true };
       if (!r.ok) return { status: 422, body: { ...r, project: params.slug, sha256: sha } };
-      const result = { ...r, project: params.slug, sha256: sha, workspace: buildWorkspace(root, { terminal: app.terminal }) };
+      const result = { ...r, project: params.slug, sha256: sha, workspace: buildWorkspace(root, { terminal: app.terminal, env: app.env }) };
       if (!r.dryRun) {
         replay.set(key, { at: Date.now(), result });
         for (const [k, v] of replay) if (Date.now() - v.at > REPLAY_TTL_MS) replay.delete(k);

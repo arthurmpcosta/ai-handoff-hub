@@ -395,7 +395,7 @@ test('D-098: explorer da pasta e /select, com aspas manuais + windowsVerbatimArg
   try {
     const r = recorder();
     await openIn({ target: 'folder', projectDir: 'C:\\Users\\Ação\\Web Projects\\app', slug: 'demo', env, platform: 'win32', launch: r.launch });
-    assert.deepEqual(r.calls[0], { cmd: 'explorer.exe', args: ['C:\\Users\\Ação\\Web Projects\\app'], opts: undefined });
+    assert.deepEqual(r.calls[0], { cmd: 'explorer.exe', args: ['C:\\Users\\Ação\\Web Projects\\app'], opts: { windowsHide: false } });
     await openIn({ target: 'dropzone', projectDir: 'x', slug: 'demo', env, platform: 'win32', launch: r.launch });
     assert.equal(r.calls[1].cmd, 'explorer.exe');
     assert.equal(r.calls[1].args[0], `/select,"${path.join(dz, 'demo.md')}"`);

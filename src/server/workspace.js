@@ -7,6 +7,8 @@ import { readDecisions } from '../core/state-writer.js';
 import { contractOutdated } from '../core/contract.js';
 import { gitSignals } from '../core/git.js';
 import { readRun } from '../core/run.js';
+import { executionPlan } from '../core/brief.js';
+import { commandsStatus } from '../core/commands-status.js';
 
 const HANDOFF_FILE = /^(\d{3})-(.+)-(gemini|claude-web|chatgpt|claude-code|outro)\.md$/;
 
@@ -37,7 +39,21 @@ function claudeCodeStatus(root, task, stage) {
   if (stage?.tool !== 'claude-code') return null;
   const run = readRun(root);
   const running = run && run.task === task.data.id && run.stage === stage.id;
-  return { command: '/hub-run', status: running ? 'running' : 'waiting', started_at: running ? run.started_at : null };
+  // D-129/D-136: plano e checkpoints vêm do parser único do core; a UI não reconstrói nada disso.
+  let plan = null;
+  try {
+    plan = executionPlan(root, task.data.id);
+  } catch {
+    plan = null;
+  }
+  return {
+    command: '/hub-run',
+    status: running ? 'running' : 'waiting',
+    started_at: running ? run.started_at : null,
+    part: running ? run.part ?? null : null,
+    next_part: plan?.next_part ?? null,
+    plan,
+  };
 }
 
 /**
@@ -45,7 +61,7 @@ function claudeCodeStatus(root, task, stage) {
  * disco/git; sem dado, o campo é null — nunca um valor fabricado. Inclui project/task/stage para a
  * UI descartar respostas obsoletas.
  */
-export function buildWorkspace(root, { terminal = null } = {}) {
+export function buildWorkspace(root, { terminal = null, env = process.env } = {}) {
   const project = loadProject(root);
   const current = loadPipeline(root);
   const tasks = listTasks(root);
@@ -98,6 +114,7 @@ export function buildWorkspace(root, { terminal = null } = {}) {
     decisions_count: readDecisions(root).length,
     last_handoff: history[0] ?? null,
     claude_code: claudeCodeStatus(root, task, stage),
+    commands: commandsStatus(env), // D-132/D-135
     git: { available: git.available, branch: git.branch, ahead: git.ahead, upstream: git.upstream, changed_files: git.available ? git.total : null },
     terminal: termInfo,
   };

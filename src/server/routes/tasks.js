@@ -15,7 +15,7 @@ const checkId = (id) => {
 };
 
 export function register(router, app) {
-  const ws = (root) => buildWorkspace(root, { terminal: app.terminal });
+  const ws = (root) => buildWorkspace(root, { terminal: app.terminal, env: app.env });
 
   router.add('GET', '/api/projects/:slug/tasks', ({ root }) => ({ tasks: listTasks(root) }));
 

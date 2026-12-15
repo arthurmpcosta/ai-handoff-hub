@@ -6,7 +6,7 @@ import { PIPELINE_DIR } from '../core/paths.js';
 export function classify(rel) {
   const p = rel.replace(/\\/g, '/');
   if (!p || p.endsWith('.tmp') || p === '.lock' || /(^|\/)packs(\/|$)/.test(p) || p.startsWith('inbox/processed')) return null;
-  if (p === 'tasks' || /^tasks\/[^/]+$/.test(p) || /^tasks\/[^/]+\/handoffs$/.test(p)) return null; // só a pasta mudou (efeito colateral do SO)
+  if (p === 'tasks' || /^tasks\/[^/]+$/.test(p) || /^tasks\/[^/]+\/(handoffs|run)$/.test(p)) return null; // só a pasta mudou (efeito colateral do SO)
   if (p === 'STATE.md') return 'state';
   if (p === 'DECISIONS.md') return 'decisions';
   if (p === 'pipeline.json') return 'pipeline';
@@ -16,6 +16,8 @@ export function classify(rel) {
   if (p.startsWith('inbox/')) return 'inbox';
   if (p.startsWith('templates/')) return 'templates';
   if (/^tasks\/[^/]+\/handoffs\//.test(p)) return 'handoffs';
+  if (/^tasks\/[^/]+\/run\/checkpoint-[^/]+\.md$/.test(p)) return 'run'; // D-134
+  if (/^tasks\/[^/]+\/run\//.test(p)) return null;
   if (p.startsWith('tasks/')) return 'task';
   return null;
 }

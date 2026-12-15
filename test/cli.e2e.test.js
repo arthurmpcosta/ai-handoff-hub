@@ -53,7 +53,7 @@ test('CLI ponta a ponta: init → task → pack → ingest → ... → concluíd
   assert.match(r.stdout, /D-001/);
   assert.match(r.stdout, /D-002/);
   assert.match(aihub(['stage', 'status']).stdout, /Análise & Fluxograma/);
-  assert.match(fs.readFileSync(path.join(proj, '.ai-pipeline/DECISIONS.md'), 'utf8'), /- D-002 — .* — Prévia \(gemini\) — decisão dois/);
+  assert.match(fs.readFileSync(path.join(proj, '.ai-pipeline/DECISIONS.md'), 'utf8'), /- D-002 — .* — T-001 · Prévia \(gemini\) — decisão dois/);
   assert.match(aihub(['state', 'show']).stdout, /Atual: Análise & Fluxograma/);
 
   // reenvio do mesmo texto: rejeitado, sem escrita duplicada

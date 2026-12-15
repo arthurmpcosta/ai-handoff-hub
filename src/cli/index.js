@@ -2,7 +2,7 @@ import { AihubError } from '../core/fsutil.js';
 import { notifyTerminal } from '../core/hub-client.js';
 
 // Comandos ligados a um projeto avisam o Hub (se estiver rodando) onde o terminal está.
-const NOTIFY = new Set(['pack', 'ingest', 'task', 'stage', 'state', 'pipeline', 'contract', 'profiles', 'template']);
+const NOTIFY = new Set(['pack', 'brief', 'ingest', 'task', 'stage', 'state', 'pipeline', 'contract', 'profiles', 'template']);
 
 const COMMANDS = {
   init: () => import('./commands/init.js'),
@@ -11,6 +11,7 @@ const COMMANDS = {
   stop: () => import('./commands/stop.js'),
   restart: () => import('./commands/restart.js'),
   pack: () => import('./commands/pack.js'),
+  brief: () => import('./commands/brief.js'),
   ingest: () => import('./commands/ingest.js'),
   task: () => import('./commands/task.js'),
   stage: () => import('./commands/stage.js'),
@@ -33,10 +34,11 @@ Uso: aihub <comando> [opções]
   stop | restart          encerra / reinicia o Hub em segundo plano
   pack [--profile p]      monta o pacote da etapa atual e copia  (--no-copy --print --out arq --dropzone)
                           Raio-X: --xray (composição sem copiar/salvar), --exclude-file <arq> (repetível), --no-diff
+  brief [parte]           briefing enxuto para o Claude Code (decisões relevantes + handoff/parte + checkpoints)  (--part <nome> --full-decisions --json)
   ingest [arq|-]          valida e grava um handoff; sem argumento, processa inbox/  (--dry-run)
   task new|list|switch|close|reopen
   projects list|remove <slug>|prune [--yes]   gerencia o registro global (nunca apaga arquivos do projeto)
-  stage status|next|back|set <id>|start
+  stage status|next|back|set <id>|start [--part <nome>]|checkpoint --part <nome> (--file <arq> | -)
   state show|refresh|compact|edit
   pipeline show|edit|save-preset <nome>
   profiles list|show <perfil>|edit|presets|apply-stack <preset> [--replace]

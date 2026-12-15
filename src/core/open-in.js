@@ -10,7 +10,7 @@ export const settingsPath = (env = process.env) => path.join(globalDir(env), 'se
 
 /**
  * Abre pasta/arquivo/editor no sistema (D-087/D-098/D-099/D-104). Regras: alvos enumerados; caminhos resolvidos AQUI a partir do
- * projeto registrado; nunca shell; sempre windowsHide:true; processo desanexado (unref).
+ * projeto registrado; nunca shell; processos com janela (explorer.exe, Code.exe, open, xdg-open) com windowsHide:false (D-120, revisa D-104); `where` mantém windowsHide:true; processo desanexado (unref).
  */
 
 /** Dispara um processo desanexado e só resolve depois do evento `spawn` (ENOENT etc. rejeitam). Substituível nos testes. */
@@ -18,7 +18,7 @@ export function launchDetached(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, shell: false, ...opts });
+      child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: false, shell: false, ...opts });
     } catch (e) {
       return reject(e);
     }
@@ -31,7 +31,7 @@ export function launchDetached(cmd, args, opts = {}) {
 }
 
 const where = (name) => new Promise((resolve) => {
-  // `where` com windowsHide (D-104): sem janela de console piscando com o Hub em segundo plano.
+  // `where` é processo de console: windowsHide (D-104/D-120): sem janela de console piscando com o Hub em segundo plano.
   execFile('where', [name], { encoding: 'utf8', windowsHide: true, timeout: 4000 }, (err, out) => resolve(err ? [] : out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)));
 });
 
@@ -93,7 +93,7 @@ export async function openIn({ target, projectDir, slug, env = process.env, plat
   if (!TARGETS.includes(target)) throw new AihubError(`Alvo inválido. Use ${TARGETS.join(', ')}.`, 'bad_args');
   const run = async (cmd, args, opts) => {
     try {
-      await launch(cmd, args, opts);
+      await launch(cmd, args, { windowsHide: false, ...opts });
     } catch (e) {
       if (target === 'vscode') throw toolUnavailable(env, e.code === 'ENOENT' ? 'O executável do editor não foi encontrado.' : `Não foi possível iniciar o editor (${e.code ?? e.message}).`);
       throw new AihubError(`Não foi possível abrir (${e.code ?? e.message}).`, 'open_failed');

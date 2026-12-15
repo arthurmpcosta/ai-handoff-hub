@@ -463,7 +463,7 @@ test('Claude Code: aguardando → executando (marcador real) → concluída só 
   try {
     const root = t.project({ startStage: 'implementacao' });
     const get = async () => (await t.api('GET', '/api/projects/demo/workspace')).json.claude_code;
-    assert.deepEqual(await get(), { command: '/hub-run', status: 'waiting', started_at: null });
+    assert.deepEqual(await get(), { command: '/hub-run', status: 'waiting', started_at: null, part: null, next_part: null, plan: null });
     markRunning(root, { task: 'T-001', stage: 'implementacao' });
     const running = await get();
     assert.equal(running.status, 'running');

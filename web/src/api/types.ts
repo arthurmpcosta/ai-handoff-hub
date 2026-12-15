@@ -64,10 +64,21 @@ export interface Workspace {
   next_stage: { id: string; label: string; tool: Tool } | null;
   decisions_count: number;
   last_handoff: HistoryItem | null;
-  claude_code: { command: string; status: 'waiting' | 'running' | 'completed'; started_at?: string | null } | null;
+  claude_code: ClaudeCodeStatus | null;
+  /** D-132/D-135: ausente em servidores anteriores. */
+  commands?: CommandsStatus;
   git: { available: boolean; branch: string | null; ahead: number | null; upstream: string | null; changed_files: number | null };
   terminal: { slug: string; path: string; at: string; diverges: boolean } | null;
 }
+
+export interface ExecutionPart { id: string; name?: string; checkpoint?: boolean; ambiguous?: boolean }
+export interface ExecutionPlan { source?: string; parts: ExecutionPart[]; checkpoints?: string[]; checkpoints_in_plan?: number; all_checkpointed?: boolean; next_part?: string | null }
+/** Campos novos são opcionais: servidor anterior continua funcionando (card legado). */
+export interface ClaudeCodeStatus {
+  command: string; status: 'waiting' | 'running' | 'completed'; started_at?: string | null;
+  part?: string | null; next_part?: string | null; plan?: ExecutionPlan | null;
+}
+export interface CommandsStatus { dir?: string; installed: boolean; outdated: string[]; missing: string[]; needs_update: boolean }
 
 export interface TokenLevel { percent: number | null; level: 'ok' | 'warn' | 'over' }
 

@@ -1,14 +1,11 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { parse } from '../args.js';
 import { TOOL_ROOT } from '../../core/paths.js';
 import { AihubError } from '../../core/fsutil.js';
+import { commandsTarget } from '../../core/commands-status.js';
 
-/** Pasta de destino: --dir, AIHUB_CLAUDE_COMMANDS_DIR ou ~/.claude/commands. */
-export function commandsTarget(values, env) {
-  return values.dir ? path.resolve(values.dir) : env.AIHUB_CLAUDE_COMMANDS_DIR ? path.resolve(env.AIHUB_CLAUDE_COMMANDS_DIR) : path.join(os.homedir(), '.claude', 'commands');
-}
+export { commandsTarget };
 
 /**
  * aihub install-commands: copia claude-commands/*.md para ~/.claude/commands/.

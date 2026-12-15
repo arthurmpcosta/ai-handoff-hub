@@ -29,4 +29,8 @@ Seções obrigatórias (títulos `##`):
 
 {{required_sections}}
 
+**Restrições aplicáveis:** liste os IDs das decisões anteriores (D-NNN) que restringem a implementação, numa linha `Restrições aplicáveis: D-…` (ou numa seção `## Restrições Aplicáveis`).
+
+**Plano de Execução (opcional, para trabalho grande):** se a implementação couber em mais de uma sessão, inclua `## Plano de Execução` com uma subseção `### Parte: <nome>` por parte (ex.: `backend`, `web`), cada uma com **Arquivos Alvo** e **Casos de Teste**. Isso permite ao Claude Code executar parte a parte com `/clear` entre elas.
+
 Decisões novas em `## Decisões Travadas` como `- D-NEW: texto` (não numere).

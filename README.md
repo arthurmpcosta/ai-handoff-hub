@@ -44,12 +44,13 @@ A raiz mostra o seletor de projetos (último pré-selecionado, Enter abre); `?pr
 
 1. No Workspace, **Copiar pacote** (ou Enter) e cole na conversa da ferramenta indicada (uma conversa nova por etapa). Acima do limite de tokens, use **Salvar na Dropzone**, anexe o arquivo e cole só o prompt.
 2. Copie a resposta da ferramenta e cole no Workspace com **Ctrl+V** (ou `aihub ingest arquivo.md`). O Hub valida, grava o handoff, numera as `D-NEW` e avança a etapa. O Hub nunca escreve no clipboard sozinho.
-3. Na etapa do Claude Code, rode `/hub-run` no terminal do projeto (marca a execução com `aihub stage start`, lê `STATE.md`, `DECISIONS.md` e o último handoff) e termine com `/hub-ingest <arquivo>`.
+3. Na etapa do Claude Code, rode `/hub-run` no terminal do projeto (marca a execução com `aihub stage start`; lê só `aihub brief`: decisões relevantes da tarefa + último handoff, ou a parte pedida com `/hub-run <parte>`) e termine com `/hub-ingest <arquivo>`.
 4. `/hub-pack`, `/hub-state` e `/hub-task` espelham `aihub pack`, `aihub state` e `aihub task`.
+5. Trabalho grande: o handoff de revisão/UI-UX pode trazer `## Plano de Execução` com `### Parte: <nome>`. Rode `/hub-run <parte>`; ao fim de cada parte, `aihub stage checkpoint --part <parte> -` (até 4 KB, efêmero, fora do git) e `/clear` antes da próxima. Os checkpoints somem quando o handoff final é ingerido. `aihub brief [parte] [--full-decisions] [--json]` mostra o briefing sem gravar nada.
 
 ## Comandos
 
-`aihub --help`. Principais: `init`, `open`, `serve`, `pack` (`--dropzone` grava o pacote em arquivo e copia só o prompt), `ingest`, `task` (`new`, `list`, `switch`, `close`, `reopen`), `projects` (`list`, `remove`, `prune`), `stop`, `restart`, `stage`, `state`, `pipeline`, `contract`, `install-commands`, `profiles`, `template`.
+`aihub --help`. Principais: `init`, `open`, `serve`, `pack` (`--dropzone` grava o pacote em arquivo e copia só o prompt), `brief`, `ingest`, `task` (`new`, `list`, `switch`, `close`, `reopen`), `projects` (`list`, `remove`, `prune`), `stop`, `restart`, `stage` (`status`, `next`, `back`, `set`, `start [--part]`, `checkpoint`), `state`, `pipeline`, `contract`, `install-commands`, `profiles`, `template`.
 
 ## Controle de contexto e perfis (T-003)
 
