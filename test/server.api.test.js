@@ -245,6 +245,11 @@ test('pipeline: ler, validar, salvar (versiona), contrato defasado, regenerar, p
     assert.equal((await t.api('GET', '/api/projects/demo/tasks/T-001')).json.pipeline.version, 1);
     assert.equal((await t.api('GET', '/api/projects/demo/workspace')).json.contract.outdated, true);
 
+    const fresh = await t.api('GET', '/api/projects/demo/contract?fresh=1');
+    assert.match(fresh.json.text, /Acessibilidade/);
+    assert.equal(fresh.json.outdated, true); // só gerou; nada foi gravado
+    assert.doesNotMatch((await t.api('GET', '/api/projects/demo/contract')).json.text, /Acessibilidade/);
+
     const regen = await t.api('POST', '/api/projects/demo/contract/regenerate', {});
     assert.equal(regen.json.outdated, false);
     assert.match(regen.json.text, /Acessibilidade/);

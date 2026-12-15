@@ -13,7 +13,7 @@ Ponte local (CLI `aihub` + dashboard) entre Gemini, ChatGPT, Claude Web e Claude
 
 ## Estrutura
 - `bin/aihub.js`, `src/cli/` — CLI. `src/core/` — toda a lógica (único escritor de STATE/DECISIONS: `state-writer.js`).
-- `src/server/` — Hub local (REST + SSE + watcher, só 127.0.0.1; `aihub open`/`serve`). `web/` (Fase 3), `claude-commands/` (Fase 4).
+- `src/server/` — Hub local (REST + SSE + watcher, só 127.0.0.1; `aihub open`/`serve`). `web/` (dashboard Vite+React+TS+Tailwind; `npm run build:web` gera `web/dist`, servido por `aihub serve`; `npm run test:web`), `claude-commands/` (Fase 4).
 - `schemas/` (ajv), `templates/` (scaffold de projetos novos).
 
 ## Comandos

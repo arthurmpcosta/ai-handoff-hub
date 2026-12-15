@@ -1,0 +1,77 @@
+/* Tokens semânticos (004 §Componentes/2). Claro por padrão; escuro via [data-theme=dark]
+   ou, sem preferência salva, via prefers-color-scheme. */
+:root {
+  --canvas: #f6f8fb;
+  --surface: #ffffff;
+  --surface-raised: #edf1f6;
+  --text: #172033;
+  --text-muted: #526176;
+  --border: #d6dee9;
+  --control-border: #76859a;
+  --primary: #2459b3;
+  --on-primary: #ffffff;
+  --focus: #2459b3;
+  --success: #166534;
+  --success-bg: #dcfce7;
+  --warning: #854d0e;
+  --warning-bg: #fef3c7;
+  --danger: #991b1b;
+  --danger-bg: #fee2e2;
+  --info: #1e40af;
+  --info-bg: #dbeafe;
+
+  --tool-gemini: #1d4ed8; --tool-gemini-bg: #dbeafe;
+  --tool-chatgpt: #065f46; --tool-chatgpt-bg: #d1fae5;
+  --tool-claude-web: #9a3412; --tool-claude-web-bg: #ffedd5;
+  --tool-claude-code: #6d28d9; --tool-claude-code-bg: #ede9fe;
+  --tool-outro: #475569; --tool-outro-bg: #e2e8f0;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --canvas: #11151b;
+  --surface: #191f28;
+  --surface-raised: #222a36;
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --border: #303846;
+  --control-border: #64748b;
+  --primary: #a8c7fa;
+  --on-primary: #10233d;
+  --focus: #93c5fd;
+  --success: #86efac; --success-bg: #153b2b;
+  --warning: #fde68a; --warning-bg: #422d12;
+  --danger: #fca5a5; --danger-bg: #462124;
+  --info: #bfdbfe; --info-bg: #233c5d;
+  --tool-gemini: #93c5fd; --tool-gemini-bg: #233c5d;
+  --tool-chatgpt: #6ee7b7; --tool-chatgpt-bg: #123b32;
+  --tool-claude-web: #fdba74; --tool-claude-web-bg: #432a1c;
+  --tool-claude-code: #c4b5fd; --tool-claude-code-bg: #30254d;
+  --tool-outro: #cbd5e1; --tool-outro-bg: #303846;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --canvas: #11151b;
+    --surface: #191f28;
+    --surface-raised: #222a36;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --border: #303846;
+    --control-border: #64748b;
+    --primary: #a8c7fa;
+    --on-primary: #10233d;
+    --focus: #93c5fd;
+    --success: #86efac; --success-bg: #153b2b;
+    --warning: #fde68a; --warning-bg: #422d12;
+    --danger: #fca5a5; --danger-bg: #462124;
+    --info: #bfdbfe; --info-bg: #233c5d;
+    --tool-gemini: #93c5fd; --tool-gemini-bg: #233c5d;
+    --tool-chatgpt: #6ee7b7; --tool-chatgpt-bg: #123b32;
+    --tool-claude-web: #fdba74; --tool-claude-web-bg: #432a1c;
+    --tool-claude-code: #c4b5fd; --tool-claude-code-bg: #30254d;
+    --tool-outro: #cbd5e1; --tool-outro-bg: #303846;
+    color-scheme: dark;
+  }
+}

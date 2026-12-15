@@ -56,12 +56,13 @@ export function register(router, app) {
   });
 
   // Contrato: GET só lê; regenerar é ação explícita (grava CONTRACT.md e a versão usada).
-  router.add('GET', '/api/projects/:slug/contract', ({ root }) => {
+  router.add('GET', '/api/projects/:slug/contract', ({ root, query }) => {
     const project = loadProject(root);
     const pipeline = loadPipeline(root);
     const file = pipelinePath(root, 'CONTRACT.md');
     return {
-      text: fs.existsSync(file) ? readText(file) : generateContract(project, pipeline),
+      // fresh=1: contrato gerado agora da pipeline atual, sem gravar (a UI o copia antes de confirmar a regeneração)
+      text: query.get('fresh') === '1' || !fs.existsSync(file) ? generateContract(project, pipeline) : readText(file),
       version: project.contract_version ?? null,
       pipeline_version: pipeline.version,
       outdated: contractOutdated(project, pipeline),
