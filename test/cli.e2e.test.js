@@ -106,3 +106,43 @@ test('CLI: fora de um projeto, pede `aihub init`', () => {
   assert.match(r.stderr, /aihub init/);
   rm(dir);
 });
+
+import { test as t4 } from 'node:test';
+import assert4 from 'node:assert/strict';
+import fs4 from 'node:fs';
+import path4 from 'node:path';
+import { main as main4 } from '../src/cli/index.js';
+import { tmpDir as tmp4 } from './helpers.js';
+
+async function runCli(argv, env) {
+  const out = []; const err = [];
+  const code = await main4(argv, { cwd: process.cwd(), env: { ...process.env, ...env }, out: (s) => out.push(s), err: (s) => err.push(s) });
+  return { code, out: out.join('\n'), err: err.join('\n') };
+}
+
+t4('install-commands: instala, não sobrescreve em silêncio e respeita --force', async () => {
+  const dir = path4.join(tmp4(), 'commands');
+  const env = { AIHUB_CLAUDE_COMMANDS_DIR: dir };
+  const first = await runCli(['install-commands'], env);
+  assert4.equal(first.code, 0);
+  for (const f of ['pack', 'run', 'ingest', 'state', 'task']) assert4.ok(fs4.existsSync(path4.join(dir, `${f}.md`)), f);
+  assert4.match(fs4.readFileSync(path4.join(dir, 'run.md'), 'utf8'), /aihub stage start/);
+
+  const again = await runCli(['install-commands'], env);
+  assert4.equal(again.code, 0);
+  assert4.match(again.out, /já atualizado/);
+
+  fs4.writeFileSync(path4.join(dir, 'pack.md'), 'meu comando customizado');
+  const skipped = await runCli(['install-commands'], env);
+  assert4.equal(skipped.code, 3);
+  assert4.match(skipped.out, /PULADO/);
+  assert4.equal(fs4.readFileSync(path4.join(dir, 'pack.md'), 'utf8'), 'meu comando customizado');
+
+  const dry = await runCli(['install-commands', '--force', '--dry-run'], env);
+  assert4.equal(fs4.readFileSync(path4.join(dir, 'pack.md'), 'utf8'), 'meu comando customizado');
+  assert4.match(dry.out, /sobrescrito/);
+
+  const forced = await runCli(['install-commands', '--force'], env);
+  assert4.equal(forced.code, 0);
+  assert4.notEqual(fs4.readFileSync(path4.join(dir, 'pack.md'), 'utf8'), 'meu comando customizado');
+});

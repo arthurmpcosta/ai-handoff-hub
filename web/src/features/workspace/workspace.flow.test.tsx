@@ -405,3 +405,42 @@ describe('Workspace — Claude Code, SSE e respostas obsoletas', () => {
     expect(screen.getByText(/3 de 4/)).toBeInTheDocument();
   });
 });
+
+describe('Workspace — conteúdo longo e troca de tarefa', () => {
+  it('retorno muito longo (≈300 kB) é enviado inteiro, uma vez, e aceito', async () => {
+    const { server } = setup('previa');
+    renderWs();
+    await copyBtn();
+    const big = ENVELOPE.replace('x', 'linha longa de conteúdo '.repeat(12000));
+    expect(big.length).toBeGreaterThan(250_000);
+    pasteText(big);
+    await waitFor(() => expect(server.count('POST', '/api/projects/demo/ingest')).toBe(1));
+    expect(server.last('POST', '/api/projects/demo/ingest')!.body.text).toBe(big);
+  });
+
+  it('troca rápida de tarefa: resposta atrasada da tarefa anterior não aparece nem é copiada', async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    const { world, writeText } = setup('uiux');
+    // o pacote da T-001 demora; a tarefa em foco muda para T-002 antes de chegar
+    (globalThis.fetch as any).mockImplementation(async (input: any) => {
+      const url = new URL(String(input), 'http://x');
+      if (url.pathname.endsWith('/workspace')) return new Response(JSON.stringify(world.ws), { status: 200 });
+      if (url.pathname.endsWith('/pack')) {
+        const t = world.ws.task!.id;
+        if (t === 'T-001') await slow;
+        return new Response(JSON.stringify(makePack({ task: t, text: `PACOTE-${t}` })), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    renderWs();
+    const es = FakeEventSource.current;
+    world.ws = makeWs({ stageId: 'uiux', task: { id: 'T-002', title: 'Outra', status: 'open', current_stage: 'uiux', pipeline_version: 1 } });
+    es.emit('changed', { kinds: ['task'] });
+    await userEvent.click(await copyBtn());
+    expect(writeText).toHaveBeenCalledWith('PACOTE-T-002');
+    release();
+    await flush(); await flush();
+    expect(writeText).toHaveBeenCalledTimes(1);
+  });
+});

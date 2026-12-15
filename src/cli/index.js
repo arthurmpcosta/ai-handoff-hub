@@ -15,6 +15,7 @@ const COMMANDS = {
   state: () => import('./commands/state.js'),
   pipeline: () => import('./commands/pipeline.js'),
   contract: () => import('./commands/contract.js'),
+  'install-commands': () => import('./commands/install-commands.js'),
 };
 
 const HELP = `aihub — ponte local entre Gemini, ChatGPT, Claude Web e Claude Code
@@ -31,6 +32,7 @@ Uso: aihub <comando> [opções]
   state show|refresh|compact|edit
   pipeline show|edit|save-preset <nome>
   contract [--copy]       regenera CONTRACT.md
+  install-commands        copia os slash commands para ~/.claude/commands  (--force --dir <pasta> --dry-run)
 
 Opções globais: --json  --cwd <pasta>
 `;

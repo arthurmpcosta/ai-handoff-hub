@@ -23,7 +23,7 @@ export function PipelineStepper({ ws }: { ws: Workspace }) {
         <h2 id="pipeline-title" className="text-xs font-semibold tracking-wide text-muted">PIPELINE</h2>
         <span className="tabular text-xs text-muted">{idx >= 0 ? `${idx + 1} de ${stages.length}` : `${doneCount} de ${stages.length}`}</span>
       </div>
-      <div ref={box} className="overflow-x-auto pb-1" tabIndex={0} aria-label="Etapas da pipeline (rolável)">
+      <div ref={box} className="relative overflow-x-auto pb-1" tabIndex={0} aria-label="Etapas da pipeline (rolável)">
         <ol className="flex min-w-max items-start gap-0">
           {stages.map((s, i) => {
             const current = s.state === 'current';
