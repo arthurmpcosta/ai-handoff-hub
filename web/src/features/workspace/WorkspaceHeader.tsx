@@ -15,6 +15,14 @@ export function ThemeToggle({ pref, onCycle }: { pref: ThemePref; onCycle: () =>
   );
 }
 
+export function SettingsButton({ onClick }: { onClick: () => void }) {
+  return (
+    <IconButton label="Configurações globais" onClick={onClick}>
+      <span aria-hidden="true" className="text-lg">⚙</span>
+    </IconButton>
+  );
+}
+
 /** Resumo do git para o cabeçalho (D-106): árvore de trabalho e sincronização são dimensões distintas; desconhecido nunca vira zero. */
 export function gitSummary(g: Workspace['git']): string | null {
   if (!g.available) return null;
@@ -29,13 +37,14 @@ export function gitSummary(g: Workspace['git']): string | null {
 }
 
 /** Marca + projeto + tarefa + git, em no máximo duas linhas de contexto. */
-export function WorkspaceHeader({ ws, themePref, onCycleTheme, onOpenSwitcher, onCloseTask, onOpenIn, onOpenGit, busy }: {
+export function WorkspaceHeader({ ws, themePref, onCycleTheme, onOpenSwitcher, onCloseTask, onOpenIn, onOpenGit, onOpenSettings, busy }: {
   ws: Workspace; themePref: ThemePref; onCycleTheme: () => void; onOpenSwitcher: () => void;
   /** Encerrar a tarefa em foco (só para tarefa aberta). */
   onCloseTask?: () => void;
   /** Ações locais do projeto (D-105): pasta e editor. Secundárias, não mudam tarefa nem etapa. */
   onOpenIn?: (target: 'folder' | 'vscode') => void;
   onOpenGit?: () => void;
+  onOpenSettings?: () => void;
   /** Operação de contexto em voo: seletor e menu ficam indisponíveis. */
   busy?: boolean;
 }) {
@@ -47,7 +56,10 @@ export function WorkspaceHeader({ ws, themePref, onCycleTheme, onOpenSwitcher, o
           <span aria-hidden="true" className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-primary text-on-primary">⇄</span>
           AI Handoff Hub
         </p>
-        <ThemeToggle pref={themePref} onCycle={onCycleTheme} />
+        <span className="flex items-center">
+          {onOpenSettings && <SettingsButton onClick={onOpenSettings} />}
+          <ThemeToggle pref={themePref} onCycle={onCycleTheme} />
+        </span>
       </div>
       <div className="flex items-center justify-between gap-2">
         <button

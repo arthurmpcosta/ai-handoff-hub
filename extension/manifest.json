@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "AI Handoff Hub — Enviar para a Inbox",
+  "version": "1.0.0",
+  "description": "Captura o último envelope HANDOFF da aba atual e o envia para a Inbox do Hub local (127.0.0.1). Não ingere nada.",
+  "action": { "default_title": "Enviar handoff para o Hub", "default_popup": "popup.html" },
+  "options_page": "options.html",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"]
+}

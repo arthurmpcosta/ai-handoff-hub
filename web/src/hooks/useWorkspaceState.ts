@@ -5,6 +5,7 @@ import { EMPTY_FILTERS, filtersSig, normalizeFilters, normalizePath } from '../f
 import { copyText } from '../lib/clipboard';
 import { cardMode, initialState, reducer, workspaceKey } from '../features/workspace/machine';
 import { useToast } from '../components/ui/Toast';
+import { LocalOps } from '../lib/notifyDetect';
 
 export type Connection = 'connecting' | 'connected' | 'reconnecting';
 
@@ -30,6 +31,8 @@ export interface InboxRemote {
   error: string | null;
   verifiedAt: number | null;
   ctxSig: string | null;
+  /** Época de sincronização em que a consulta começou (notificações só confiam em leituras da época atual). */
+  epoch?: number;
 }
 /** Resultado da última ingestão pela Inbox (D-167): persistência e arquivamento são fatos distintos. */
 export interface InboxOutcome {
@@ -90,6 +93,12 @@ export function useWorkspaceState(slug: string) {
   const inboxSeq = useRef(0);
   const inboxTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const ownHandoff = useRef<string | null>(null);
+  // Notificações (D-190): época de sincronização (muda a cada queda/retomada do SSE), operações locais e tique de settings.
+  const epochRef = useRef(0);
+  const [epoch, setEpoch] = useState(0);
+  const [wsEpoch, setWsEpoch] = useState(-1);
+  const [settingsTick, setSettingsTick] = useState(0);
+  const local = useRef(new LocalOps()).current;
   const prevHandoff = useRef<{ key: string; id: string | null } | undefined>(undefined);
   const [gone, setGone] = useState(false);
   const goneRef = useRef(false);
@@ -156,9 +165,10 @@ export function useWorkspaceState(slug: string) {
       const my = ++inboxSeq.current;
       const startedIn = slugRef.current;
       const sigAtStart = ctxSigRef.current;
+      const ep = epochRef.current;
       api.inbox(startedIn).then((d) => {
         if (my !== inboxSeq.current || slugRef.current !== startedIn) return; // resposta fora de ordem
-        setInboxRemote({ status: 'ok', data: d, error: null, verifiedAt: Date.now(), ctxSig: sigAtStart });
+        setInboxRemote({ status: 'ok', data: d, error: null, verifiedAt: Date.now(), ctxSig: sigAtStart, epoch: ep });
         setInboxReconcile(false);
       }).catch((e) => {
         if (my !== inboxSeq.current || slugRef.current !== startedIn) return;
@@ -170,10 +180,12 @@ export function useWorkspaceState(slug: string) {
 
   const load = useCallback(async () => {
     const id = ++loadSeq.current;
+    const ep = epochRef.current;
     try {
       const w = await api.workspace(slug);
       if (id !== loadSeq.current) return; // resposta atrasada de uma leitura anterior
       setWs(w);
+      setWsEpoch(ep);
       setLoadError(null);
     } catch (e) {
       if (id !== loadSeq.current) return;
@@ -215,6 +227,7 @@ export function useWorkspaceState(slug: string) {
     if (typeof EventSource === 'undefined' || gone) return; // projeto removido: nenhuma reconexão (sem loop)
     const es = new EventSource(`/api/events?project=${encodeURIComponent(slug)}`);
     let seenHello = false;
+    let dirty = false; // houve erro de conexão desde o último hello
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = (refreshPack: boolean) => {
       clearTimeout(timer);
@@ -225,10 +238,12 @@ export function useWorkspaceState(slug: string) {
     };
     es.addEventListener('hello', () => {
       setConn('connected');
+      if (dirty) { dirty = false; epochRef.current++; setEpoch(epochRef.current); } // leituras anteriores à retomada não valem como linha de base
       if (seenHello) { schedule(true); refreshDropzone(); refreshInbox(); } // reconectou: reconcilia com o servidor
       seenHello = true;
     });
-    es.onerror = () => setConn('reconnecting');
+    es.onerror = () => { dirty = true; epochRef.current++; setEpoch(epochRef.current); setConn('reconnecting'); };
+    es.addEventListener('settings', () => setSettingsTick((t) => t + 1));
     es.addEventListener('changed', (e) => {
       const kinds: string[] = JSON.parse((e as MessageEvent).data).kinds ?? [];
       schedule(kinds.some((k) => PACK_KINDS.has(k)));
@@ -362,12 +377,17 @@ export function useWorkspaceState(slug: string) {
       inFlight.current = true;
       submitExpect.current = expect;
       dispatch({ type: 'SUBMIT_START', key, text });
+      local.begin();
+      let outcome: 'ok' | 'none' | 'unknown' = 'none';
       try {
         const r = await api.ingest(slug, text, expect);
         ownHandoff.current = r.workspace.last_handoff ? `${r.workspace.last_handoff.file}|${r.workspace.last_handoff.mtime}` : null;
+        outcome = 'ok';
+        local.confirm(ownHandoff.current);
         dispatch({ type: 'SUBMIT_OK', ws: r.workspace });
         setFilterState({ key: null, f: EMPTY_FILTERS }); // ingestão aceita zera os filtros efêmeros
         setWs(r.workspace);
+        setWsEpoch(epochRef.current);
         setPackTick((t) => t + 1);
         toast(`Handoff salvo · próxima etapa: ${r.workspace.stage?.label ?? 'concluída'}`);
       } catch (e) {
@@ -376,15 +396,17 @@ export function useWorkspaceState(slug: string) {
           dispatch({ type: 'SUBMIT_FAILED', key, stale: true, message: 'O estado mudou no servidor desde a última leitura. Nada foi gravado; o Workspace foi recarregado.' });
           void load();
         } else if (e instanceof ApiError && e.isNetwork) {
+          outcome = 'unknown';
           dispatch({ type: 'SUBMIT_FAILED', key, message: 'Sem resposta do servidor: não dá para saber se o handoff foi salvo. Tentar de novo é seguro — o servidor reconcilia antes de gravar.' });
         } else {
           dispatch({ type: 'SUBMIT_FAILED', key, message: e instanceof ApiError ? e.message : 'Erro inesperado ao enviar o handoff.' });
         }
       } finally {
         inFlight.current = false;
+        local.end(outcome);
       }
     },
-    [key, ws, slug, toast, load],
+    [key, ws, slug, toast, load, local],
   );
 
   /**
@@ -400,14 +422,19 @@ export function useWorkspaceState(slug: string) {
     setInboxIngesting(f.file);
     setInboxOutcome(null);
     const startedIn = slug;
+    local.begin();
+    let outcome: 'ok' | 'none' | 'unknown' = 'none';
     try {
       const r = await api.ingestInbox(slug, f.file, f.sha256, expect);
       if (slugRef.current !== startedIn) return;
       ownHandoff.current = r.workspace.last_handoff ? `${r.workspace.last_handoff.file}|${r.workspace.last_handoff.mtime}` : null;
+      outcome = 'ok';
+      local.confirm(ownHandoff.current);
       loadSeq.current++;
       dispatch({ type: 'SUBMIT_OK', ws: r.workspace }); // foco suave, como a ingestão por colagem (D-166)
       setFilterState({ key: null, f: EMPTY_FILTERS });
       setWs(r.workspace);
+      setWsEpoch(epochRef.current);
       setPackTick((t) => t + 1);
       if (r.inbox && r.inbox.archived === false) {
         setInboxOutcome({ file: f.file, kind: 'archive_failed', message: r.inbox.archive_error?.message ?? 'O handoff foi gravado, mas o arquivo não foi movido para processed/.' });
@@ -421,6 +448,7 @@ export function useWorkspaceState(slug: string) {
       if (e instanceof RejectedError) {
         setInboxOutcome({ file: f.file, kind: 'rejected', message: 'O servidor rejeitou o arquivo. Nada foi gravado e o arquivo continua na Inbox.', errors: e.result.errors });
       } else if (e instanceof ApiError && e.isNetwork) {
+        outcome = 'unknown';
         setInboxOutcome({ file: f.file, kind: 'unknown', message: 'Sem resposta do servidor: não dá para saber se o handoff foi salvo. Reconsultei o estado; confira antes de tentar de novo.' });
         setInboxReconcile(true);
         void load();
@@ -429,15 +457,17 @@ export function useWorkspaceState(slug: string) {
         setInboxReconcile(true);
         void load();
       } else {
+        outcome = 'unknown'; // erro sem classificação: não afirmar autoria
         setInboxOutcome({ file: f.file, kind: 'failed', message: e instanceof ApiError ? e.message : 'Erro inesperado ao ingerir o arquivo.' });
         setInboxReconcile(true);
       }
     } finally {
+      local.end(outcome);
       inboxFlight.current = false;
       setInboxIngesting(null);
       refreshInbox(); // reconciliação autoritativa; só ela libera novas ingestões depois de falha/conflito
     }
-  }, [ws, slug, inboxRemote, inboxReconcile, load, refreshInbox, toast]);
+  }, [ws, slug, inboxRemote, inboxReconcile, load, refreshInbox, toast, local]);
 
   const retrySubmit = useCallback(() => {
     if (state.pendingText) void submit(state.pendingText, submitExpect.current ?? undefined);
@@ -503,6 +533,7 @@ export function useWorkspaceState(slug: string) {
         if (slugRef.current === startedIn) {
           loadSeq.current++; // invalida leituras anteriores ainda em voo
           setWs(next);
+          setWsEpoch(epochRef.current);
           setLoadError(null);
           if (focus) dispatch({ type: 'CONTEXT_APPLIED', ws: next });
           setPackTick((t) => t + 1);
@@ -525,5 +556,5 @@ export function useWorkspaceState(slug: string) {
   const closeTask = useCallback((id: string) => mutate('close', () => api.closeTask(slug, id), false), [mutate, slug]);
 
   const packFresh = state.pack.status === 'ready' && state.pack.sig === sig;
-  return { ws, setWs, loadError, conn, state, mode, profile, key, filters, packFresh, mutating, contextBusy, dzRemote, inboxRemote, inboxIngesting, inboxOutcome, inboxReconcile, ingestInboxFile, gone, createTask, focusTask, reopenTask, closeTask, copyPack, saveDropzone, copyPrompt, submit, retrySubmit, ...actions };
+  return { ws, setWs, loadError, conn, epoch, wsEpoch, settingsTick, local, ctxSig, state, mode, profile, key, filters, packFresh, mutating, contextBusy, dzRemote, inboxRemote, inboxIngesting, inboxOutcome, inboxReconcile, ingestInboxFile, gone, createTask, focusTask, reopenTask, closeTask, copyPack, saveDropzone, copyPrompt, submit, retrySubmit, ...actions };
 }

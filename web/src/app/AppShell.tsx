@@ -6,6 +6,8 @@ import { useQuickSwitcherShortcut } from '../hooks/useQuickSwitcher';
 import { ProjectPicker } from '../features/projects/ProjectPicker';
 import { ProjectWizard } from '../features/projects/ProjectWizard';
 import { QuickSwitcher } from '../features/projects/QuickSwitcher';
+import { SettingsDrawer, type SettingsOpen } from '../features/settings/SettingsDrawer';
+import { useSettings } from '../hooks/useSettings';
 import { Workspace } from '../features/workspace/Workspace';
 
 type View = { kind: 'picker'; error?: string; notice?: string } | { kind: 'wizard' } | { kind: 'workspace'; slug: string };
@@ -26,6 +28,9 @@ export function AppShell() {
   const theme = useTheme();
   const [view, setView] = useState<View>(initialView);
   const [switcher, setSwitcher] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<SettingsOpen | null>(null);
+  const [settingsRev, setSettingsRev] = useState('');
+  const settings = useSettings(settingsOpen !== null);
   // Operação de contexto em voo (ingestão, Dropzone, criar/encerrar/reabrir): o Workspace informa; Ctrl+K respeita (D-050).
   const busyRef = useRef(false);
   const setBusy = useCallback((b: boolean) => { busyRef.current = b; }, []);
@@ -46,12 +51,18 @@ export function AppShell() {
 
   const openSwitcher = useCallback(() => { if (!busyRef.current && overlayCount() === 0) setSwitcher(true); }, []);
   const closeSwitcher = useCallback(() => setSwitcher(false), []);
+  // Configurações globais: nunca sobre outro overlay nem durante operação de contexto; não mexe na tarefa ativa.
+  const openSettings = useCallback((tab: SettingsOpen['tab'] = 'geral') => {
+    if (busyRef.current || overlayCount() > 0) return;
+    const slug = view.kind === 'workspace' ? view.slug : null;
+    setSettingsOpen({ tab, slug, scope: tab === 'links' && slug ? { kind: 'project', slug } : { kind: 'global' } });
+  }, [view]);
   useQuickSwitcherShortcut(openSwitcher, view.kind !== 'wizard');
 
   return (
     <ToastProvider>
       {view.kind === 'picker' && (
-        <ProjectPicker error={view.error} notice={view.notice} themePref={theme.pref} onCycleTheme={theme.cycle} onOpen={(slug) => go({ kind: 'workspace', slug })} onNew={() => go({ kind: 'wizard' })} />
+        <ProjectPicker error={view.error} notice={view.notice} themePref={theme.pref} onCycleTheme={theme.cycle} onOpen={(slug) => go({ kind: 'workspace', slug })} onNew={() => go({ kind: 'wizard' })} onOpenSettings={() => openSettings()} />
       )}
       {view.kind === 'wizard' && <ProjectWizard onCancel={() => go({ kind: 'picker' })} onDone={(slug) => go({ kind: 'workspace', slug })} />}
       {view.kind === 'workspace' && (
@@ -66,6 +77,8 @@ export function AppShell() {
           switcherOpen={switcher}
           onCloseSwitcher={closeSwitcher}
           onBusyChange={setBusy}
+          onOpenSettings={openSettings}
+          settingsRev={settingsRev}
         />
       )}
       {/* Fora do Workspace (Picker): só troca de projeto; no Workspace o seletor vive nele (mesma autoridade de mutações). */}
@@ -80,6 +93,9 @@ export function AppShell() {
           onReopenTask={reject}
           onCreateTask={reject}
         />
+      )}
+      {settingsOpen && (
+        <SettingsDrawer state={settings} open={settingsOpen} onClose={() => setSettingsOpen(null)} onSaved={(d) => setSettingsRev(d.sha256)} />
       )}
     </ToastProvider>
   );

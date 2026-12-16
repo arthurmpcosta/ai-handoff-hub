@@ -8,7 +8,7 @@ import { Badge, EmptyState, Kbd, Notice, TextInput } from '../../components/ui/m
 import { useToast } from '../../components/ui/Toast';
 import { useProjectsEvents } from '../../hooks/useProjectsEvents';
 import { fmtTime } from '../../lib/handoff';
-import { ThemeToggle } from '../workspace/WorkspaceHeader';
+import { SettingsButton, ThemeToggle } from '../workspace/WorkspaceHeader';
 import type { ThemePref } from '../../hooks/useTheme';
 
 const UNAVAILABLE: Record<string, string> = { missing: 'pasta indisponível', invalid: 'configuração inválida' };
@@ -19,8 +19,8 @@ const FILES_SAFE = 'Nenhum arquivo, tarefa, decisão, handoff ou Dropzone será 
  * IRMÃO dele, o menu de ações (D-100): não há botão dentro de option. Remover da lista e Limpar indisponíveis só mexem no
  * registro global (D-086); a lista de candidatos a limpeza vem do servidor (D-090/D-109), nunca de `available:false`.
  */
-export function ProjectPicker({ error, notice, themePref, onCycleTheme, onOpen, onNew }: {
-  error?: string | null; notice?: string | null; themePref: ThemePref; onCycleTheme: () => void; onOpen: (slug: string) => void; onNew: () => void;
+export function ProjectPicker({ error, notice, themePref, onCycleTheme, onOpen, onNew, onOpenSettings }: {
+  error?: string | null; notice?: string | null; themePref: ThemePref; onCycleTheme: () => void; onOpen: (slug: string) => void; onNew: () => void; onOpenSettings?: () => void;
 }) {
   const toast = useToast();
   const [items, setItems] = useState<ProjectListItem[] | null>(null);
@@ -147,7 +147,10 @@ export function ProjectPicker({ error, notice, themePref, onCycleTheme, onOpen, 
     <main className="mx-auto flex w-full max-w-[560px] flex-col gap-4 p-3 lg:p-6">
       <header className="flex items-center justify-between">
         <h1 className="flex items-center gap-2 text-xl font-bold"><span aria-hidden="true" className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-primary text-on-primary">⇄</span>AI Handoff Hub</h1>
-        <ThemeToggle pref={themePref} onCycle={onCycleTheme} />
+        <span className="flex items-center">
+          {onOpenSettings && <SettingsButton onClick={onOpenSettings} />}
+          <ThemeToggle pref={themePref} onCycle={onCycleTheme} />
+        </span>
       </header>
       <h2 className="text-base font-semibold">Escolher projeto</h2>
       {error && <Notice tone="danger" title="Não foi possível abrir o projeto">{error}</Notice>}

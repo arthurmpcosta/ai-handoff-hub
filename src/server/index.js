@@ -19,8 +19,12 @@ import * as ingest from './routes/ingest.js';
 import * as inbox from './routes/inbox.js';
 import * as context from './routes/context.js';
 import * as local from './routes/local.js';
+import * as settingsRoutes from './routes/settings.js';
+import { SettingsWatcher } from './settings-watcher.js';
 
 export const SERVICE = HUB_SERVICE;
+const EXTENSION_ORIGIN = /^(chrome|moz)-extension:\/\/[a-z0-9]+$/;
+const DROP_PATH = /^\/api\/projects\/[^/]+\/inbox\/drop\/?$/;
 
 /**
  * Servidor local do Hub: REST + SSE + watcher. Escuta só em loopback, sem login (D-017/002 §7.3).
@@ -45,7 +49,9 @@ export function createHub(opts = {}) {
     locked: (root, fn) => withLockAsync(pipelinePath(root, '.lock'), fn),
   };
 
+  const settingsWatcher = new SettingsWatcher(env, (data) => sse.broadcast('*', 'settings', data), { debounceMs: opts.debounceMs });
   sse.onConnect = (slug) => {
+    settingsWatcher.start();
     const p = slug !== '*' && findProject(slug, env);
     if (p) watchers.watch(slug, p.path);
   };
@@ -66,7 +72,7 @@ export function createHub(opts = {}) {
     after(() => setImmediate(() => void close().then(() => opts.onShutdown?.())));
     return { ok: true };
   });
-  for (const m of [projects, pipeline, tasks, pack, ingest, inbox, context, local]) m.register(router, app);
+  for (const m of [projects, pipeline, tasks, pack, ingest, inbox, context, local, settingsRoutes]) m.register(router, app);
   const startedAt = new Date().toISOString();
 
   const extraHosts = (env.AIHUB_ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -80,7 +86,9 @@ export function createHub(opts = {}) {
 
       const writes = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
       const origin = req.headers.origin;
-      if (writes && origin && origin !== `http://${req.headers.host}` && !extra.includes(origin)) {
+      // D-193: a extensão chama com Origin chrome-extension://…; só a rota de drop aceita isso (sem CORS: nenhum cabeçalho Access-Control-* é emitido).
+      const extensionDrop = req.method === 'POST' && EXTENSION_ORIGIN.test(origin ?? '') && DROP_PATH.test(url.pathname);
+      if (writes && origin && !extensionDrop && origin !== `http://${req.headers.host}` && !extra.includes(origin)) {
         throw new HttpError(403, 'bad_origin', 'Origem não permitida.');
       }
 
@@ -144,11 +152,12 @@ export function createHub(opts = {}) {
 
   async function close() {
     watchers.close();
+    settingsWatcher.close();
     sse.close();
     clearServerInfo(env);
     server.closeAllConnections?.();
     await new Promise((r) => server.close(r));
   }
 
-  return { server, app, watchers, sse, listen, close, token, version, get port() { return boundPort; }, get url() { return `http://127.0.0.1:${boundPort}`; } };
+  return { server, app, watchers, settingsWatcher, sse, listen, close, token, version, get port() { return boundPort; }, get url() { return `http://127.0.0.1:${boundPort}`; } };
 }

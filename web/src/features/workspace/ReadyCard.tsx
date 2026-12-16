@@ -36,7 +36,7 @@ const DZ_REASON = {
 } as const;
 
 /** Card de chat: pronto / acima do limite (Dropzone) / aguardando retorno. */
-export function ReadyCard({ ctrl, ws, mode, refs, pasteHint, onMakePermanent, onShowDropzone }: { ctrl: Ctrl; ws: Workspace; mode: CardMode; refs: Refs; pasteHint: boolean; onMakePermanent: (p: PermanentProposal) => void; onShowDropzone: () => void }) {
+export function ReadyCard({ ctrl, ws, mode, refs, pasteHint, onMakePermanent, onShowDropzone, onConfigureLink }: { ctrl: Ctrl; ws: Workspace; mode: CardMode; refs: Refs; pasteHint: boolean; onMakePermanent: (p: PermanentProposal) => void; onShowDropzone: () => void; onConfigureLink?: () => void }) {
   const { state } = ctrl;
   const stage = ws.stage!;
   const pack = state.pack.data;
@@ -147,7 +147,7 @@ export function ReadyCard({ ctrl, ws, mode, refs, pasteHint, onMakePermanent, on
         </div>
       )}
 
-      <ToolLink tool={stage.tool} url={ws.stage_tool_url} settingsPath={ws.settings_path} />
+      <ToolLink tool={stage.tool} url={ws.stage_tool_url} settingsPath={ws.settings_path} onConfigure={onConfigureLink} />
 
       {state.copyFailed && pack?.text && (
         <div className="flex flex-col gap-2">

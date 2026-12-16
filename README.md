@@ -51,6 +51,17 @@ A raiz mostra o seletor de projetos (último pré-selecionado, Enter abre); `?pr
 ## MCP opcional para o Claude Code (T-006)
 `aihub install-mcp` imprime (ou copia com `--copy`) o comando `claude mcp add --scope user aihub -- node <bin/aihub.js> mcp`; você o executa conscientemente (o Hub não grava a configuração do Claude Code). O servidor `aihub mcp` (stdio, projeto = cwd) expõe só `aihub_brief`, `aihub_stage_start`, `aihub_checkpoint` e `aihub_ingest`. O `/hub-run` prefere essas ferramentas quando existem e usa o CLI como fallback; atualize os comandos com `aihub install-commands --force`.
 
+## Extensão Chromium opcional (T-008)
+
+Pasta instalável: `extension/` (Manifest V3, sem dependências). Ela lê o texto da aba ativa, pega o **último** par `HANDOFF:START`/`HANDOFF:END`, mostra projeto/tarefa/etapa/origem e, ao clicar em **Enviar para a Inbox**, grava o envelope em `.ai-pipeline/inbox/` pelo Hub. **Nada é ingerido**: a ingestão continua sendo um gesto seu na Inbox do Hub (ou `aihub ingest`).
+
+1. Chrome/Edge → `chrome://extensions` → ativar *Modo do desenvolvedor* → *Carregar sem compactação* → escolher a pasta `extension/` deste repositório.
+2. No Hub: ⚙ Configurações › Web › habilitar a integração (desligada por padrão).
+3. Opções da extensão: porta do Hub (padrão `4317`, a mesma de `aihub open`) e *Testar conexão* (só prova que o Hub responde).
+4. Numa aba de chat com a resposta pronta, abra o popup e envie.
+
+Segurança: a extensão só fala com `http://127.0.0.1`; o Hub aceita a origem `chrome-extension://…` apenas em `POST /api/projects/:slug/inbox/drop`, só com a integração habilitada, sem cabeçalhos CORS, com dry-run sob o lock e deduplicação por conteúdo. Clipboard, Dropzone e MCP seguem funcionando. Se a plataforma não expuser os marcadores no texto renderizado (`innerText`), use o fluxo manual.
+
 ## Comandos
 
 `aihub --help`. Principais: `init`, `open`, `serve`, `pack` (`--dropzone` grava o pacote em arquivo e copia só o prompt), `brief`, `ingest`, `task` (`new`, `list`, `switch`, `close`, `reopen`), `projects` (`list`, `remove`, `prune`), `stop`, `restart`, `stage` (`status`, `next`, `back`, `set`, `start [--part]`, `checkpoint`), `state`, `pipeline`, `contract`, `install-commands`, `profiles`, `template`.

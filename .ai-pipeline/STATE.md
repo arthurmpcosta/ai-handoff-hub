@@ -6,7 +6,7 @@
 - AI Handoff Hub (`ai-handoff-hub`)
 
 ## Tarefa ativa
-- T-006 — Salto de Automacao (done)
+- T-008 — Notificacoes, Configuracoes e Integracao Web (done)
 - Pipeline: v1
 - Último handoff: 005-implementacao-claude-code.md
 

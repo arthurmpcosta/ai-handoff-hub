@@ -6,6 +6,8 @@ import { AihubError, withLock, writeFileAtomic } from './fsutil.js';
 import { ingestCore } from './ingest.js';
 import { loadProject } from './project.js';
 import { readTask } from './task.js';
+import { extractLastEnvelope } from './envelope.js';
+import { parseHandoff } from './handoff-parser.js';
 
 /** Limite por arquivo, checado antes da leitura (D-159; igual ao MAX_BODY do servidor). */
 export const MAX_INBOX_BYTES = 6 * 1024 * 1024;
@@ -146,4 +148,49 @@ export function ingestInbox(root, opts = {}) {
     if (!r.ok || r.inbox?.archived === false) break;
   }
   return results;
+}
+
+/** Algum arquivo da Inbox/processed ou o livro-caixa já tem este conteúdo? (deduplicação do drop) */
+function knownContent(root, hash, size) {
+  if (readLedger(root)[hash]) return true;
+  for (const dir of [inboxDir(root), path.join(inboxDir(root), 'processed')]) {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const n of names) {
+      if (!n.endsWith('.md')) continue;
+      try {
+        const p = path.join(dir, n);
+        const st = fs.lstatSync(p);
+        if (st.isFile() && st.size === size && sha256(fs.readFileSync(p)) === hash) return true;
+      } catch { /* ignora */ }
+    }
+  }
+  return false;
+}
+
+/**
+ * Drop da extensão (D-192/D-193): grava na Inbox o último envelope do texto recebido, SEM ingerir.
+ * SEM lock: quem chama o detém. Só grava se o dry-run aceita (etapa/projeto/formato); nome derivado do conteúdo.
+ * @returns {{ok:true, file, sha256, bytes, stage, to, deduplicated, meta}|{ok:false, errors, warnings, reformatRequest}}
+ */
+export function dropToInbox(root, text, { expect } = {}) {
+  const envelope = extractLastEnvelope(text);
+  if (!envelope) throw new AihubError('Nenhum envelope HANDOFF:START … HANDOFF:END completo no texto.', 'no_envelope');
+  const buf = Buffer.from(envelope + '\n', 'utf8');
+  if (buf.length > MAX_INBOX_BYTES) throw new AihubError('Envelope grande demais para a Inbox.', 'inbox_too_large');
+  if (expect) {
+    const cur = inboxContext(root);
+    if (expect.task !== cur.task || expect.stage !== cur.stage) throw new AihubError('A tarefa ou a etapa mudou desde a captura.', 'stale', { current: cur, expected: expect });
+  }
+  const r = ingestCore(root, envelope, { dryRun: true });
+  if (!r.ok) return r;
+  const meta = parseHandoff(envelope).meta ?? {};
+  const hash = sha256(buf);
+  const safe = (v) => String(v ?? 'x').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'x';
+  const file = `ext-${safe(r.stage)}-${safe(meta.from)}-${hash.slice(0, 8)}.md`;
+  const base = { ok: true, file, sha256: hash, bytes: buf.length, stage: r.stage, to: r.to, meta: { project: meta.project ?? null, task: meta.task ?? null, stage: meta.stage ?? null, from: meta.from ?? null } };
+  if (knownContent(root, hash, buf.length)) return { ...base, deduplicated: true };
+  fs.mkdirSync(inboxDir(root), { recursive: true });
+  writeFileAtomic(path.join(inboxDir(root), file), buf);
+  return { ...base, deduplicated: false };
 }

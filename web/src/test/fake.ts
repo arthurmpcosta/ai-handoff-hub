@@ -103,3 +103,11 @@ export function makePack(over: Partial<PackResult> = {}): PackResult {
 }
 
 export const flush = () => new Promise((r) => setTimeout(r, 0));
+
+export function makeSettings(over: Partial<import('../api/types').SettingsDoc> = {}): import('../api/types').SettingsDoc {
+  return {
+    path: 'C:/h/settings.json', exists: true, sha256: 'h1', parse_error: null, warnings: [], editor: null,
+    tool_urls: { default: {}, projects: {} }, notifications: { external_ingest: true, inbox_ready: true }, web_integration: { enabled: false },
+    ...over,
+  };
+}

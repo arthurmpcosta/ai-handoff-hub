@@ -253,3 +253,15 @@ export interface DropzoneStatusResult {
 }
 export interface RegistryEntry { slug: string; name: string; path: string }
 export interface PruneResult { dry_run: boolean; candidates?: RegistryEntry[]; removed?: RegistryEntry[]; skipped?: RegistryEntry[]; still_candidates?: RegistryEntry[] }
+
+// T-008 · settings-ui (D-178/D-179/D-184): envelope de GET/PUT /api/settings.
+export type ToolUrlMap = Record<string, string>;
+export interface ToolUrlsDoc { default: ToolUrlMap; projects: Record<string, ToolUrlMap> }
+export interface SettingsDoc {
+  path: string; exists: boolean; sha256: string; parse_error: string | null; warnings: string[];
+  editor: string[] | null;
+  tool_urls: ToolUrlsDoc;
+  notifications: { external_ingest: boolean; inbox_ready: boolean };
+  web_integration: { enabled: boolean };
+}
+export type SettingsSet = Partial<{ editor: string[] | null; tool_urls: ToolUrlsDoc; notifications: SettingsDoc['notifications']; web_integration: { enabled: boolean } }>;

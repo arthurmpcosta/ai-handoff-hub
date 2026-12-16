@@ -135,8 +135,14 @@ test('navegador de pastas: só diretórios, marca projetos, erros claros', async
     assert.equal(r.json.is_project, true);
     assert.deepEqual(r.json.entries.map((e) => e.name).sort(), ['.ai-pipeline', 'sub']);
     assert.equal(r.json.parent, path.dirname(root));
-    const parent = await t.api('GET', `/api/fs/browse?path=${encodeURIComponent(path.dirname(root))}`);
-    assert.equal(parent.json.entries.find((e) => e.path === root).is_project, true);
+    // Pasta-pai isolada: o tmp compartilhado pode ter >500 entradas (o navegador limita a 500).
+    const holder = fs.mkdtempSync(path.join(path.dirname(root), 'aihub-browse-'));
+    const inner = path.join(holder, path.basename(root));
+    fs.renameSync(root, inner);
+    const parent = await t.api('GET', `/api/fs/browse?path=${encodeURIComponent(holder)}`);
+    assert.equal(parent.json.entries.find((e) => e.path === inner).is_project, true);
+    fs.renameSync(inner, root);
+    rm(holder);
     assert.equal((await t.api('GET', `/api/fs/browse?path=${encodeURIComponent(path.join(root, 'nada'))}`)).status, 404);
     assert.equal((await t.api('GET', '/api/fs/browse?path=rel')).status, 400);
     const roots = await t.api('GET', '/api/fs/browse?path=');

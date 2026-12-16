@@ -5,6 +5,7 @@ import { ConfirmDialog, Dialog, Drawer } from '../../components/ui/Overlay';
 import { Notice } from '../../components/ui/misc';
 import { useToast } from '../../components/ui/Toast';
 import { useWorkspaceState } from '../../hooks/useWorkspaceState';
+import { useNotifications } from '../../hooks/useNotifications';
 import { useHandoffPaste } from '../../hooks/useHandoffPaste';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { copyText } from '../../lib/clipboard';
@@ -32,7 +33,7 @@ import { copyText as copyTextSafe } from '../../lib/clipboard';
 type Overlay = ResourceKind | 'terminal' | 'git' | null;
 
 /** Cockpit único: a única tela de operação recorrente (D-026). */
-export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpenProject, onMissing, switcherOpen = false, onCloseSwitcher = () => {}, onBusyChange }: {
+export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpenProject, onMissing, switcherOpen = false, onCloseSwitcher = () => {}, onBusyChange, onOpenSettings, settingsRev }: {
   slug: string; themePref: ThemePref; onCycleTheme: () => void; onOpenSwitcher: () => void; onOpenProject: (slug: string) => void;
   /** Volta ao Picker: projeto inexistente ou removido do registro (kind 'removed', sem erro). */
   onMissing: (message: string, kind?: 'removed') => void;
@@ -40,10 +41,17 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
   switcherOpen?: boolean; onCloseSwitcher?: () => void;
   /** Informa ao AppShell se há operação de contexto em voo (Ctrl+K respeita). */
   onBusyChange?: (busy: boolean) => void;
+  /** Abre o drawer global (dono: AppShell). `settingsRev` muda após salvar: o Workspace reconsulta (stage_tool_url vem do servidor). */
+  onOpenSettings?: (tab?: 'geral' | 'links' | 'avisos' | 'web') => void;
+  settingsRev?: string;
 }) {
   const toast = useToast();
   const ctrl = useWorkspaceState(slug);
   const { ws, mode } = ctrl;
+  useNotifications({
+    slug, ws, conn: ctrl.conn, epoch: ctrl.epoch, wsEpoch: ctrl.wsEpoch, inbox: ctrl.inboxRemote, ctxSig: ctrl.ctxSig, local: ctrl.local,
+    settingsKey: `${ctrl.settingsTick}|${settingsRev ?? ''}`,
+  });
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [config, setConfig] = useState<{ tab: ConfigTab; proposal: PermanentProposal | null }>({ tab: 'pipeline', proposal: null });
   const proposalRef = useRef<PermanentProposal | null>(null);
@@ -53,6 +61,8 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
   const [closing, setClosing] = useState<{ id: string; title: string } | null>(null);
   const [closeState, setCloseState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
 
+  const rev0 = useRef(settingsRev);
+  useEffect(() => { if (settingsRev !== rev0.current) { rev0.current = settingsRev; ctrl.reload(); } }, [settingsRev]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onBusyChange?.(ctrl.contextBusy); }, [ctrl.contextBusy, onBusyChange]);
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
@@ -178,12 +188,12 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
 
   const main = (
     <div className="flex flex-col gap-3">
-      <WorkspaceHeader ws={ws} themePref={themePref} onCycleTheme={onCycleTheme} onOpenSwitcher={onOpenSwitcher} busy={ctrl.contextBusy} onCloseTask={() => { setCloseState({ busy: false, error: null }); setClosing({ id: ws.task!.id, title: ws.task!.title }); }} onOpenIn={openIn} onOpenGit={() => setOverlay('git')} />
+      <WorkspaceHeader ws={ws} themePref={themePref} onCycleTheme={onCycleTheme} onOpenSwitcher={onOpenSwitcher} busy={ctrl.contextBusy} onCloseTask={() => { setCloseState({ busy: false, error: null }); setClosing({ id: ws.task!.id, title: ws.task!.title }); }} onOpenIn={openIn} onOpenGit={() => setOverlay('git')} onOpenSettings={onOpenSettings ? () => onOpenSettings() : undefined} />
       {ctrl.loadError?.code === 'project_missing' && <Notice tone="warning" title="A pasta do projeto não está acessível">{ctrl.loadError.message} O projeto continua na lista; reconecte a pasta e atualize.</Notice>}
       {openError && <OpenInNotice error={openError} busy={opening !== null} onRetry={() => openIn(openError.target)} onDismiss={() => setOpenError(null)} />}
       <PipelineStepper ws={ws} />
       <AlertStrip ws={ws} h={{ contractReady: Boolean(freshContract), onCopyContract: copyContract, onTerminalDetails: () => setOverlay('terminal'), onGitDetails: () => setOverlay('git') }} />
-      <ActionCard ctrl={ctrl} ws={ws} pasteHint={pasteHint} onOpenHistory={() => setOverlay('history')} onCreateTask={createTask} onReopenTask={reopenTask} onOpenSwitcher={onOpenSwitcher} onMakePermanent={openPermanent} onShowDropzone={() => openIn('dropzone')} />
+      <ActionCard ctrl={ctrl} ws={ws} pasteHint={pasteHint} onOpenHistory={() => setOverlay('history')} onCreateTask={createTask} onReopenTask={reopenTask} onOpenSwitcher={onOpenSwitcher} onMakePermanent={openPermanent} onShowDropzone={() => openIn('dropzone')} onConfigureLink={onOpenSettings ? () => onOpenSettings('links') : undefined} />
       {ws.task?.status === 'open' && ws.stage && <InboxPanel ctrl={ctrl} ws={ws} />}
       {!wide && <ResourceShortcuts ws={ws} onOpen={setOverlay} />}
       <ConnectionStatus conn={ctrl.conn} />

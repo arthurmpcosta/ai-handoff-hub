@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
-import { settingsPath, validToolUrl } from './settings.js';
+import { settingsPath, validToolUrl, readSettings } from './settings.js';
 import { AihubError, readJson } from './fsutil.js';
 import { dropzonePath } from './dropzone.js';
 
@@ -43,21 +43,16 @@ function toolUnavailable(env, detail) {
   );
 }
 
-/** `editor` de settings.json: array não vazio de strings; qualquer outra forma é erro claro (nunca shell). */
+/** `editor` de settings.json (D-178: leitura via core/settings.js): lista não vazia de textos; forma inválida é erro claro (nunca shell). */
 export function readEditorSetting(env = process.env) {
-  const file = settingsPath(env);
-  if (!fs.existsSync(file)) return null;
-  let cfg;
-  try {
-    cfg = readJson(file);
-  } catch (e) {
-    throw new AihubError(`${file} não é um JSON válido (${e.message}).`, 'bad_editor_config', { settings_path: file });
+  const st = readSettings(env);
+  if (st.parse_error) throw new AihubError(st.parse_error, 'bad_editor_config', { settings_path: st.path });
+  const bad = st.warnings.find((w) => w.startsWith('editor'));
+  if (bad && st.editor === null) {
+    const msg = /script/.test(bad) ? bad : `"editor" em ${st.path} deve ser uma lista não vazia de textos (executável e argumentos), por exemplo ["code"]. Shell não é usado.`;
+    throw new AihubError(msg, 'bad_editor_config', { settings_path: st.path });
   }
-  if (cfg == null || cfg.editor === undefined) return null;
-  if (!Array.isArray(cfg.editor) || cfg.editor.length === 0 || cfg.editor.some((x) => typeof x !== 'string' || !x.trim())) {
-    throw new AihubError(`"editor" em ${file} deve ser uma lista não vazia de textos (executável e argumentos), por exemplo ["code"]. Shell não é usado.`, 'bad_editor_config', { settings_path: file });
-  }
-  return cfg.editor;
+  return st.editor;
 }
 
 /** Ordem (D-099): settings.json → Windows: Code.exe em caminhos fixos, depois acima do bin\code.cmd do `where code` → macOS: open -a → Linux: code. */

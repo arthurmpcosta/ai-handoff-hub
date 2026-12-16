@@ -21,6 +21,7 @@ const COMMANDS = {
   profiles: () => import('./commands/profiles.js'),
   projects: () => import('./commands/projects.js'),
   template: () => import('./commands/template.js'),
+  settings: () => import('./commands/settings.js'),
   'install-commands': () => import('./commands/install-commands.js'),
   mcp: () => import('./commands/mcp.js'),
   'install-mcp': () => import('./commands/install-mcp.js'),
@@ -44,6 +45,7 @@ Uso: aihub <comando> [opções]
   state show|refresh|compact|edit
   pipeline show|edit|save-preset <nome>
   profiles list|show <perfil>|edit|presets|apply-stack <preset> [--replace]
+  settings show [--json]|path|edit   configurações globais (~/.ai-hub/settings.json)
   template list|vars|show <etapa>|edit <etapa>|reset <etapa>
   contract [--copy]       regenera CONTRACT.md
   install-commands        copia os slash commands para ~/.claude/commands  (--force --dir <pasta> --dry-run)

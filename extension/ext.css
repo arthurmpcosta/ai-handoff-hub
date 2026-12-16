@@ -1,0 +1,4 @@
+body{font:13px system-ui,sans-serif;margin:12px;min-width:320px;color:#1f2937}
+h1{font-size:15px;margin:0 0 8px}dl{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;margin:8px 0}dt{color:#6b7280}dd{margin:0;word-break:break-all}
+.hint{color:#6b7280;font-size:12px}.row{display:flex;gap:12px;align-items:center;margin-top:8px}button{padding:6px 10px}
+#result.err{color:#b91c1c}#result.ok{color:#047857}label{display:block;margin-top:6px}input{width:90px}
