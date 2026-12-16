@@ -6,8 +6,14 @@ allowed-tools: Bash(aihub:*), Read, Edit, Write, Bash
 
 Você vai executar a etapa atual do pipeline do AI Handoff Hub neste projeto.
 
+## 0. Ferramentas MCP (preferência, D-151)
+Se as ferramentas `aihub_brief`, `aihub_stage_start`, `aihub_checkpoint` e `aihub_ingest` estiverem disponíveis nesta sessão (servidor MCP `aihub`, registrado com `aihub install-mcp`), **prefira-as** aos comandos de shell equivalentes. Se não estiverem, ou se uma chamada falhar por indisponibilidade do servidor, use o CLI (`aihub ...` via Bash), que é o fallback obrigatório e funciona igual.
+- Passe `part` só com o nome da parte; nunca coloque o texto livre das observações em argumentos de shell nem de ferramenta.
+- Erros de negócio vêm como `isError`: mostre-os e pare. **Não repita às cegas** uma mutação (`aihub_stage_start`, `aihub_checkpoint`, `aihub_ingest`) que falhou ou ficou sem resposta; confira antes o estado (`aihub_brief` / `aihub state`).
+- `aihub_ingest`: rode primeiro com `dry_run: true`, corrija o que for rejeitado e só então ingira de verdade (uma vez).
+
 ## 1. Marcar a execução (obrigatório, antes de qualquer outra ação)
-Execute `aihub stage start` (com `--part <parte>` se o usuário indicou uma parte do Plano de Execução). Esse é o único sinal de "executando" que o dashboard mostra.
+Execute `aihub stage start` (ou `aihub_stage_start`) (com `--part <parte>` se o usuário indicou uma parte do Plano de Execução). Esse é o único sinal de "executando" que o dashboard mostra.
 - Se falhar (a etapa atual não é do Claude Code, não há tarefa ativa, parte inexistente ou ambígua etc.), mostre o erro real e **pare**; não execute nada.
 
 ## 2. Ler o contexto
@@ -29,6 +35,6 @@ Economia de contexto (D-119/D-131):
 ## 4. Encerrar (obrigatório; não termine sem isto)
 A etapa só termina quando o handoff final é gerado **e ingerido**. Ao concluir a implementação:
 1. Escreva o handoff de retorno no envelope `<!-- HANDOFF:START -->` … `<!-- HANDOFF:END -->` com os campos e seções exigidos pela etapa (ver `CONTRACT.md`) e salve-o em arquivo.
-2. Rode `/hub-ingest <arquivo>` (ou `aihub ingest <arquivo>`) e confira que foi aceito.
+2. Com MCP: `aihub_ingest` (dry-run, depois real). Sem MCP: `/hub-ingest <arquivo>` (ou `aihub ingest <arquivo>`) e confira que foi aceito.
 3. Se faltar tempo ou a ingestão for rejeitada, diga isso claramente ao usuário e deixe o arquivo salvo; não encerre a tarefa manualmente antes de ingerir o handoff final.
 Estado e decisões só mudam via `aihub`.

@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse, projectRoot, printJson } from '../args.js';
-import { ingestHandoff, ingestInbox } from '../../core/ingest.js';
+import { ingestHandoff } from '../../core/ingest.js';
+import { ingestInbox } from '../../core/inbox.js';
 
 function report(ctx, r, label) {
   if (r.ok) {

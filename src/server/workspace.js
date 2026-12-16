@@ -9,6 +9,7 @@ import { gitSignals } from '../core/git.js';
 import { readRun } from '../core/run.js';
 import { executionPlan } from '../core/brief.js';
 import { commandsStatus } from '../core/commands-status.js';
+import { resolveToolUrl, settingsPath } from '../core/settings.js';
 
 const HANDOFF_FILE = /^(\d{3})-(.+)-(gemini|claude-web|chatgpt|claude-code|outro)\.md$/;
 
@@ -54,6 +55,14 @@ function claudeCodeStatus(root, task, stage) {
     next_part: plan?.next_part ?? null,
     plan,
   };
+}
+
+function safeToolUrl(slug, tool, env) {
+  try {
+    return tool === 'claude-code' ? null : resolveToolUrl(slug, tool, env);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -110,6 +119,8 @@ export function buildWorkspace(root, { terminal = null, env = process.env } = {}
       id: stage.id, label: stage.label, tool: stage.tool, role: stage.role,
       context_profile: stage.context_profile, token_limit: stage.token_limit, required_sections: stage.required_sections,
     },
+    stage_tool_url: stage ? safeToolUrl(project.slug, stage.tool, env) : null, // D-158: já resolvida; sem URL = null
+    settings_path: settingsPath(env),
     next_stage: nextStage && { id: nextStage.id, label: nextStage.label, tool: nextStage.tool },
     decisions_count: readDecisions(root).length,
     last_handoff: history[0] ?? null,

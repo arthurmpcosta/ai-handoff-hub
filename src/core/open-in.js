@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
-import { globalDir } from './paths.js';
+import { settingsPath, validToolUrl } from './settings.js';
 import { AihubError, readJson } from './fsutil.js';
 import { dropzonePath } from './dropzone.js';
 
 export const TARGETS = ['folder', 'dropzone', 'vscode'];
-export const settingsPath = (env = process.env) => path.join(globalDir(env), 'settings.json');
+export { settingsPath };
 
 /**
  * Abre pasta/arquivo/editor no sistema (D-087/D-098/D-099/D-104). Regras: alvos enumerados; caminhos resolvidos AQUI a partir do
@@ -126,4 +126,20 @@ export async function openIn({ target, projectDir, slug, env = process.env, plat
   const ed = await resolveEditor(projectDir, { env, platform, whereFn });
   await run(ed.cmd, ed.args);
   return { target, launched: ed.cmd };
+}
+
+/**
+ * Abre uma URL https no navegador padrão, sem shell (D-154): Windows via rundll32 url.dll (nunca cmd.exe), macOS `open`, Linux `xdg-open`.
+ * A URL é revalidada aqui; `windowsHide:false` (D-120).
+ */
+export async function openUrl(url, { platform = process.platform, launch = launchDetached } = {}) {
+  const safe = validToolUrl(url);
+  if (!safe) throw new AihubError('Só URLs https:// são abertas.', 'bad_url');
+  const [cmd, args] = platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', safe]] : platform === 'darwin' ? ['open', [safe]] : ['xdg-open', [safe]];
+  try {
+    await launch(cmd, args, { windowsHide: false });
+  } catch (e) {
+    throw new AihubError(`Não foi possível abrir o navegador (${e.code ?? e.message}).`, 'open_failed');
+  }
+  return { url: safe };
 }

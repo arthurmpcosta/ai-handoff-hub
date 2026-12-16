@@ -48,6 +48,9 @@ A raiz mostra o seletor de projetos (último pré-selecionado, Enter abre); `?pr
 4. `/hub-pack`, `/hub-state` e `/hub-task` espelham `aihub pack`, `aihub state` e `aihub task`.
 5. Trabalho grande: o handoff de revisão/UI-UX pode trazer `## Plano de Execução` com `### Parte: <nome>`. Rode `/hub-run <parte>`; ao fim de cada parte, `aihub stage checkpoint --part <parte> -` (até 4 KB, efêmero, fora do git) e `/clear` antes da próxima. Os checkpoints somem quando o handoff final é ingerido. `aihub brief [parte] [--full-decisions] [--json]` mostra o briefing sem gravar nada.
 
+## MCP opcional para o Claude Code (T-006)
+`aihub install-mcp` imprime (ou copia com `--copy`) o comando `claude mcp add --scope user aihub -- node <bin/aihub.js> mcp`; você o executa conscientemente (o Hub não grava a configuração do Claude Code). O servidor `aihub mcp` (stdio, projeto = cwd) expõe só `aihub_brief`, `aihub_stage_start`, `aihub_checkpoint` e `aihub_ingest`. O `/hub-run` prefere essas ferramentas quando existem e usa o CLI como fallback; atualize os comandos com `aihub install-commands --force`.
+
 ## Comandos
 
 `aihub --help`. Principais: `init`, `open`, `serve`, `pack` (`--dropzone` grava o pacote em arquivo e copia só o prompt), `brief`, `ingest`, `task` (`new`, `list`, `switch`, `close`, `reopen`), `projects` (`list`, `remove`, `prune`), `stop`, `restart`, `stage` (`status`, `next`, `back`, `set`, `start [--part]`, `checkpoint`), `state`, `pipeline`, `contract`, `install-commands`, `profiles`, `template`.

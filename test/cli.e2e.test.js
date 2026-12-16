@@ -80,7 +80,7 @@ test('CLI ponta a ponta: init → task → pack → ingest → ... → concluíd
   fs.writeFileSync(path.join(proj, '.ai-pipeline/inbox/final.md'), handoff({ stage: 'implementacao', from: 'claude-code', sections: { 'Arquivos Alvo': 'a', Instruções: 'i', 'Critérios de Validação': 'v' } }));
   r = aihub(['ingest']);
   ok(r, 'ingest inbox');
-  assert.ok(fs.existsSync(path.join(proj, '.ai-pipeline/inbox/processed/final.md')));
+  assert.ok(fs.readdirSync(path.join(proj, '.ai-pipeline/inbox/processed')).some((n) => /^\d{8}-\d{6}-final\.md$/.test(n))); // D-156: prefixo de data e hora
   assert.match(aihub(['task', 'list']).stdout, /\[done\]/);
   assert.equal(aihub(['pack']).status, 1);
 

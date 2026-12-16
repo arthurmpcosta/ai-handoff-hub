@@ -2,7 +2,7 @@
   "slug": "ai-handoff-hub",
   "name": "AI Handoff Hub",
   "created_at": "2026-12-15T09:16:01.135Z",
-  "active_task": "T-005",
+  "active_task": "T-006",
   "contract_version": 1,
   "profiles": {
     "default": {

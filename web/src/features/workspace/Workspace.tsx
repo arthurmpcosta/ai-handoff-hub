@@ -17,6 +17,7 @@ import { ActionCard } from './ActionCard';
 import { ResourceShortcuts, type ResourceKind } from './ResourceShortcuts';
 import { ConnectionStatus } from './ConnectionStatus';
 import { DropzoneStatus } from './DropzoneStatus';
+import { InboxPanel } from './InboxPanel';
 import { GitStatusDrawer } from './GitStatusDrawer';
 import { QuickSwitcher } from '../projects/QuickSwitcher';
 import { ApiError } from '../../api/client';
@@ -104,7 +105,7 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
   }, [outdated, slug, ws?.contract.pipeline_version]);
 
   useHandoffPaste({
-    eligible: Boolean(mode && PASTE_ELIGIBLE.includes(mode)) && !ctrl.mutating,
+    eligible: Boolean(mode && PASTE_ELIGIBLE.includes(mode)) && !ctrl.mutating && !ctrl.inboxIngesting,
     zoneVisible: mode === 'awaiting' || mode === 'validation_error',
     onHandoff: (text) => { setPasteHint(false); void ctrl.submit(text); },
     onNoEnvelope: () => setPasteHint(true),
@@ -183,6 +184,7 @@ export function Workspace({ slug, themePref, onCycleTheme, onOpenSwitcher, onOpe
       <PipelineStepper ws={ws} />
       <AlertStrip ws={ws} h={{ contractReady: Boolean(freshContract), onCopyContract: copyContract, onTerminalDetails: () => setOverlay('terminal'), onGitDetails: () => setOverlay('git') }} />
       <ActionCard ctrl={ctrl} ws={ws} pasteHint={pasteHint} onOpenHistory={() => setOverlay('history')} onCreateTask={createTask} onReopenTask={reopenTask} onOpenSwitcher={onOpenSwitcher} onMakePermanent={openPermanent} onShowDropzone={() => openIn('dropzone')} />
+      {ws.task?.status === 'open' && ws.stage && <InboxPanel ctrl={ctrl} ws={ws} />}
       {!wide && <ResourceShortcuts ws={ws} onOpen={setOverlay} />}
       <ConnectionStatus conn={ctrl.conn} />
       <DropzoneStatus remote={ctrl.dzRemote} ws={ws} onShowInFolder={() => openIn('dropzone')} onRetry={ctrl.refreshDropzone} opening={opening === 'dropzone'} />

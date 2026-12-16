@@ -56,3 +56,13 @@ describe('ClaudeCodeCard (T-005, D-136..D-139)', () => {
     expect(screen.queryByText('Comandos do Hub desatualizados')).not.toBeInTheDocument();
   });
 });
+
+describe('ClaudeCodeCard — ajuda MCP (T-006, D-164)', () => {
+  it('copia aihub install-mcp e não indica conexão', async () => {
+    const w = draw({});
+    await userEvent.click(screen.getByRole('button', { name: /Copiar aihub install-mcp/ }));
+    expect(w).toHaveBeenCalledWith('aihub install-mcp');
+    expect(screen.queryByText(/conectado/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copiar \/hub-run/ })).toBeInTheDocument();
+  });
+});

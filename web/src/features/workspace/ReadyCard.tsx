@@ -4,6 +4,7 @@ import { Badge, Notice, ToolBadge } from '../../components/ui/misc';
 import { TokenMeter } from './TokenMeter';
 import { ContextProfileSelect } from './ContextProfileSelect';
 import { PasteZone } from './PasteZone';
+import { ToolLink } from './ToolLink';
 import { PackXRay, type PermanentProposal } from './PackXRay';
 import { TOOL_LABEL, type Workspace } from '../../api/types';
 import type { CardMode } from './machine';
@@ -145,6 +146,8 @@ export function ReadyCard({ ctrl, ws, mode, refs, pasteHint, onMakePermanent, on
           {mode === 'ready' && <p className="text-xs text-muted">Já tem o retorno? Cole-o aqui com Ctrl+V.</p>}
         </div>
       )}
+
+      <ToolLink tool={stage.tool} url={ws.stage_tool_url} settingsPath={ws.settings_path} />
 
       {state.copyFailed && pack?.text && (
         <div className="flex flex-col gap-2">

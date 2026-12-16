@@ -62,6 +62,9 @@ export interface Workspace {
     token_limit: number | null; required_sections: string[];
   } | null;
   next_stage: { id: string; label: string; tool: Tool } | null;
+  /** D-158: URL https resolvida pelo servidor; null sem configuração. Ausente em servidores anteriores. */
+  stage_tool_url?: string | null;
+  settings_path?: string;
   decisions_count: number;
   last_handoff: HistoryItem | null;
   claude_code: ClaudeCodeStatus | null;
@@ -169,6 +172,28 @@ export interface IngestRejected {
   errors: ValidationIssue[];
   warnings: { code: string; message: string }[];
   reformatRequest: string;
+}
+
+/* ---- Inbox assistida (T-006, D-155/D-159/D-167) ---- */
+export interface InboxFile {
+  file: string;
+  bytes: number;
+  /** null: arquivo rejeitado antes da leitura (grande/ilegível) — não há hash utilizável. */
+  sha256: string | null;
+  ok: boolean;
+  stage: string | null;
+  to: string | null;
+  decisions: { id: string; original?: string; text: string; renumbered?: boolean }[];
+  errors: ValidationIssue[];
+  warnings: { code: string; message: string }[];
+}
+export interface InboxListing {
+  project: string;
+  context: { task: string | null; stage: string | null };
+  files: InboxFile[];
+}
+export interface InboxIngestOk extends IngestOk {
+  inbox: { file: string; archived: boolean; archived_as: string | null; archive_error?: { code: string; message: string } };
 }
 
 export interface Decision { id: string; date: string; origin: string; text: string }

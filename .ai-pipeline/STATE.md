@@ -6,7 +6,7 @@
 - AI Handoff Hub (`ai-handoff-hub`)
 
 ## Tarefa ativa
-- T-005 — Economia de Contexto no Claude Code (done)
+- T-006 — Salto de Automacao (done)
 - Pipeline: v1
 - Último handoff: 005-implementacao-claude-code.md
 

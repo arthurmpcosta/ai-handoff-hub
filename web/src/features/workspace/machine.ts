@@ -76,6 +76,7 @@ export type Action =
   | { type: 'SUBMIT_FAILED'; key: string; message: string; stale?: boolean }
   | { type: 'SUBMIT_OK'; ws: Workspace }
   | { type: 'CONTEXT_APPLIED'; ws: Workspace } // criar/reabrir/trocar tarefa: contexto novo confirmado pelo servidor
+  | { type: 'EXTERNAL_ADVANCE'; key: string } // handoff ingerido por fora (CLI/MCP/Inbox/outra aba): artefatos e pedidos de foco antigos caem
   | { type: 'DZ_INVALIDATED'; key: string; reason?: DzInvalidReason }
   | { type: 'DISMISS_VALIDATION' }
   | { type: 'DISMISS_OPERROR' }
@@ -161,6 +162,9 @@ export function reducer(state: UiState, a: Action): UiState {
         focusRequest: immediate ? { id: ++focusSeq, target: target!, force: force || undefined } : null,
       };
     }
+    case 'EXTERNAL_ADVANCE':
+      // D-165/D-166: nada de clipboard/arquivos/rascunhos é tocado aqui — só o estado de apresentação. O pacote é refeito pelo hook.
+      return a.key !== state.key ? state : { ...initialState, key: state.key, pack: { status: 'loading', data: null } };
     case 'DISMISS_VALIDATION':
       return { ...state, validation: null };
     case 'DISMISS_OPERROR':

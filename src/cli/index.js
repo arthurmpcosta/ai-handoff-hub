@@ -22,6 +22,8 @@ const COMMANDS = {
   projects: () => import('./commands/projects.js'),
   template: () => import('./commands/template.js'),
   'install-commands': () => import('./commands/install-commands.js'),
+  mcp: () => import('./commands/mcp.js'),
+  'install-mcp': () => import('./commands/install-mcp.js'),
 };
 
 const HELP = `aihub — ponte local entre Gemini, ChatGPT, Claude Web e Claude Code
@@ -32,7 +34,7 @@ Uso: aihub <comando> [opções]
   open [--port n]         sobe o Hub em segundo plano e abre o navegador  (--no-browser --foreground)
   serve                   Hub em primeiro plano, sem navegador
   stop | restart          encerra / reinicia o Hub em segundo plano
-  pack [--profile p]      monta o pacote da etapa atual e copia  (--no-copy --print --out arq --dropzone)
+  pack [--profile p]      monta o pacote da etapa atual e copia  (--no-copy --print --out arq --dropzone --open)
                           Raio-X: --xray (composição sem copiar/salvar), --exclude-file <arq> (repetível), --no-diff
   brief [parte]           briefing enxuto para o Claude Code (decisões relevantes + handoff/parte + checkpoints)  (--part <nome> --full-decisions --json)
   ingest [arq|-]          valida e grava um handoff; sem argumento, processa inbox/  (--dry-run)
@@ -45,6 +47,8 @@ Uso: aihub <comando> [opções]
   template list|vars|show <etapa>|edit <etapa>|reset <etapa>
   contract [--copy]       regenera CONTRACT.md
   install-commands        copia os slash commands para ~/.claude/commands  (--force --dir <pasta> --dry-run)
+  mcp                     servidor MCP local em stdio (aihub_brief, aihub_stage_start, aihub_checkpoint, aihub_ingest)
+  install-mcp [--copy]    imprime (ou copia) o comando \`claude mcp add\`; não grava configuração
 
 Opções globais: --json  --cwd <pasta>
 `;
@@ -62,6 +66,7 @@ export async function main(argv, ctx = {}) {
     stdin: ctx.stdin ?? (() => readStdin()),
     isTTY: ctx.isTTY ?? Boolean(process.stdin.isTTY),
     confirm: ctx.confirm ?? askYesNo,
+    openUrl: ctx.openUrl,
   };
   const [name, ...rest] = argv;
   if (!name || name === '-h' || name === '--help' || name === 'help') {

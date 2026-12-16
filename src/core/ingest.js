@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { pipelinePath } from './paths.js';
 import { withLock, writeFileAtomic, AihubError } from './fsutil.js';
@@ -70,20 +69,4 @@ export function ingestCore(root, text, { dryRun = false, date } = {}) {
 /** Ingestão da CLI: lock síncrono e o core sem lock (D-094). O servidor usa ingestCore sob withLockAsync. */
 export function ingestHandoff(root, text, opts = {}) {
   return opts.dryRun ? ingestCore(root, text, opts) : withLock(pipelinePath(root, '.lock'), () => ingestCore(root, text, opts));
-}
-
-/** Processa inbox/*.md em ordem; move os aceitos para inbox/processed/. Para no primeiro rejeitado. */
-export function ingestInbox(root) {
-  const inbox = pipelinePath(root, 'inbox');
-  if (!fs.existsSync(inbox)) return [];
-  const results = [];
-  for (const f of fs.readdirSync(inbox).filter((n) => n.endsWith('.md')).sort()) {
-    const full = path.join(inbox, f);
-    const r = ingestHandoff(root, fs.readFileSync(full, 'utf8'));
-    results.push({ file: f, ...r });
-    if (!r.ok) break;
-    fs.mkdirSync(path.join(inbox, 'processed'), { recursive: true });
-    fs.renameSync(full, path.join(inbox, 'processed', f));
-  }
-  return results;
 }

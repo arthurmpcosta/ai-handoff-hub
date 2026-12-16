@@ -30,6 +30,9 @@ export const ClaudeCodeCard = forwardRef<HTMLButtonElement, { ws: Workspace }>(f
   const copyUpdate = () => {
     void copyText('aihub install-commands --force').then((ok) => toast(ok ? 'Comando de atualização copiado' : 'Não foi possível copiar o comando', 'info'));
   };
+  const copyMcp = () => {
+    void copyText('aihub install-mcp').then((ok) => toast(ok ? 'Comando aihub install-mcp copiado' : 'Não foi possível copiar o comando', 'info'));
+  };
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
@@ -75,6 +78,13 @@ export const ClaudeCodeCard = forwardRef<HTMLButtonElement, { ws: Workspace }>(f
       )}
       <Button ref={ref} variant="primary" size="lg" block onClick={copyRun}>Copiar {command} <span aria-hidden="true" className="opacity-80">Enter ↵</span></Button>
       {hasPlan && <p className="text-xs text-muted">Salve o checkpoint antes de rodar <code>/clear</code>; depois do <code>/clear</code>, use o próximo <code>/hub-run</code>.</p>}
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted">Configurar MCP (opcional)</summary>
+        <div className="mt-2 flex flex-col gap-2">
+          <p className="text-xs text-muted">O MCP permite ao Claude Code chamar o briefing, o checkpoint e a ingestão diretamente; o fluxo por <code>/hub-run</code> e CLI continua valendo sem ele. Rode o comando abaixo no terminal e siga o que ele imprimir.</p>
+          <Button variant="secondary" size="md" onClick={copyMcp}>Copiar <span className="break-anywhere font-mono">aihub install-mcp</span></Button>
+        </div>
+      </details>
       <p className="text-xs text-muted">Cole no Claude Code, no terminal desse projeto. O retorno chega pelo terminal (<code>aihub ingest</code>); esta tela atualiza sozinha.</p>
     </div>
   );

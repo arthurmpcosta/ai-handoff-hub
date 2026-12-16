@@ -1,7 +1,7 @@
 import type {
   BrowseResult, Decision, DropzoneResult, HistoryItem, IngestOk, IngestRejected, PackResult, Pipeline,
   ProjectListItem, Profiles, TaskSummary, ValidatePathResult, Workspace, PackFilters, ProfilesOverview, StackPlan, StackPresetInfo,
-  TemplateDoc, TemplateEntry, TemplateVariable, OpenInTarget, GitStatusResult, DropzoneStatusResult, PruneResult,
+  InboxListing, InboxIngestOk, TemplateDoc, TemplateEntry, TemplateVariable, OpenInTarget, GitStatusResult, DropzoneStatusResult, PruneResult,
 } from './types';
 
 export class ApiError extends Error {
@@ -118,6 +118,9 @@ export const api = {
   // DELETE leva corpo `{}`: o servidor exige Content-Type JSON em toda escrita (defesa CSRF).
   removeProject: (slug: string) => request<{ removed: { slug: string; name: string; path: string }; files_preserved: true }>('DELETE', p(slug), {}),
   pruneProjects: (slugs?: string[]) => request<PruneResult>('POST', '/api/projects/prune', slugs ? { slugs } : { dry_run: true }),
+  inbox: (slug: string, signal?: AbortSignal) => request<InboxListing>('GET', `${p(slug)}/inbox`, undefined, signal),
+  ingestInbox: (slug: string, file: string, sha256: string, expect: { task: string | null; stage: string | null }) =>
+    request<InboxIngestOk>('POST', `${p(slug)}/inbox/ingest`, { file, sha256, expect }),
   ingest: (slug: string, text: string, expect: { task: string | null; stage: string | null }) =>
     request<IngestOk>('POST', `${p(slug)}/ingest`, { text, expect }),
 };

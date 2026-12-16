@@ -10,7 +10,7 @@ export class HttpError extends Error {
 }
 
 const STATUS = {
-  no_project: 404, no_task: 404, no_task_file: 404, no_preset: 404, unknown_project: 404,
+  no_project: 404, inbox_not_found: 404, inbox_changed: 409, already_ingested: 409, inbox_too_large: 413, inbox_unreadable: 422, no_task: 404, no_task_file: 404, no_preset: 404, unknown_project: 404,
   slug_collision: 409, task_exists: 409, locked: 409, busy: 409, stale: 409, already_initialized: 409, needs_wizard: 409, project_missing: 409,
   invalid_registry: 422, invalid_project: 422, invalid_pipeline: 422, invalid_task: 422, invalid_state: 422,
   bad_slug: 422, bad_profile: 422, bad_stage: 422, bad_next: 422, bad_args: 400, bad_name: 422, no_active_task: 409, task_closed: 409, no_dir: 422, dropzone_failed: 500,

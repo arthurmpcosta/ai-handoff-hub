@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { api, ApiError, RejectedError } from '../api/client';
-import type { DropzoneStatusResult, PackFilters, Workspace } from '../api/types';
+import type { DropzoneStatusResult, InboxFile, InboxListing, PackFilters, ValidationIssue, Workspace } from '../api/types';
 import { EMPTY_FILTERS, filtersSig, normalizeFilters, normalizePath } from '../features/workspace/packFilters';
 import { copyText } from '../lib/clipboard';
 import { cardMode, initialState, reducer, workspaceKey } from '../features/workspace/machine';
@@ -18,6 +18,25 @@ export interface DropzoneRemote {
   error: string | null;
   /** Momento (desta sessão) da última verificação bem-sucedida; null = nunca verificado. */
   verifiedAt: number | null;
+}
+
+/**
+ * Estado REMOTO da Inbox (D-163): a fonte é GET /inbox. Falha de consulta NÃO é Inbox vazia — os dados anteriores ficam
+ * marcados como não verificados e nada é ingerível. `ctxSig` = contexto (tarefa/etapa/último handoff) em que a consulta começou.
+ */
+export interface InboxRemote {
+  status: 'loading' | 'ok' | 'error';
+  data: InboxListing | null;
+  error: string | null;
+  verifiedAt: number | null;
+  ctxSig: string | null;
+}
+/** Resultado da última ingestão pela Inbox (D-167): persistência e arquivamento são fatos distintos. */
+export interface InboxOutcome {
+  file: string;
+  kind: 'ok' | 'archive_failed' | 'rejected' | 'conflict' | 'unknown' | 'failed';
+  message: string;
+  errors?: ValidationIssue[];
 }
 const DZ_DEBOUNCE_MS = 80; // agrupa HTTP + SSE + reconexão da MESMA gravação numa só consulta
 
@@ -55,6 +74,7 @@ export function useWorkspaceState(slug: string) {
   // Autoridade única de mutações de contexto (D-050): guards síncronos além do disabled visual.
   const mutRef = useRef<ContextMutation | null>(null);
   const dzFlight = useRef(false);
+  const inboxFlight = useRef(false);
   const slugRef = useRef(slug);
   slugRef.current = slug;
   const [mutating, setMutating] = useState<ContextMutation | null>(null);
@@ -62,11 +82,24 @@ export function useWorkspaceState(slug: string) {
   const dzSeq = useRef(0);
   const dzTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // D-110: projeto removido do registro (em outra aba ou pelo terminal). Bloqueia ações, fecha SSE e devolve ao Picker.
+  const [inboxRemote, setInboxRemote] = useState<InboxRemote>({ status: 'loading', data: null, error: null, verifiedAt: null, ctxSig: null });
+  const [inboxIngesting, setInboxIngesting] = useState<string | null>(null);
+  const [inboxOutcome, setInboxOutcome] = useState<InboxOutcome | null>(null);
+  // Resultado desconhecido (rede) ou conflito: nada é ingerível até uma consulta autoritativa nova terminar com sucesso (D-163/D-167).
+  const [inboxReconcile, setInboxReconcile] = useState(false);
+  const inboxSeq = useRef(0);
+  const inboxTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const ownHandoff = useRef<string | null>(null);
+  const prevHandoff = useRef<{ key: string; id: string | null } | undefined>(undefined);
   const [gone, setGone] = useState(false);
   const goneRef = useRef(false);
 
   const scope = ws?.task && ws.stage ? `${ws.task.id}|${ws.stage.id}` : null;
   const profile = ws?.stage ? (override && override.scope === scope ? override.profile : ws.stage.context_profile) : null;
+  const handoffId = ws?.last_handoff ? `${ws.last_handoff.file}|${ws.last_handoff.mtime}` : null;
+  const ctxSig = `${slug}|${scope ?? '-'}|${handoffId ?? '-'}`;
+  const ctxSigRef = useRef(ctxSig);
+  ctxSigRef.current = ctxSig;
   const key = workspaceKey(ws, profile);
   const keyRef = useRef(key);
   keyRef.current = key;
@@ -77,14 +110,16 @@ export function useWorkspaceState(slug: string) {
   filterRef.current = { key, f: filters };
   const mode = ws ? cardMode(ws, state) : null;
   /** Qualquer operação que mude ou dependa do contexto ativo está em voo (ingestão, Dropzone, criar/encerrar/reabrir/trocar). */
-  const contextBusy = state.submitting || state.dropzone.status === 'saving' || mutating !== null;
+  const contextBusy = state.submitting || state.dropzone.status === 'saving' || mutating !== null || inboxIngesting !== null;
 
   const markGone = useCallback(() => {
     if (goneRef.current) return;
     goneRef.current = true;
     loadSeq.current++; // respostas em voo deixam de valer
     dzSeq.current++;
+    inboxSeq.current++;
     clearTimeout(dzTimer.current);
+    clearTimeout(inboxTimer.current);
     packRev.current++;
     dispatch({ type: 'KEY_CHANGED', key: null }); // pacotes/estado operacional descartados
     setGone(true);
@@ -114,6 +149,25 @@ export function useWorkspaceState(slug: string) {
     }, DZ_DEBOUNCE_MS);
   }, [confirmGone]);
 
+  const refreshInbox = useCallback(() => {
+    if (goneRef.current) return;
+    clearTimeout(inboxTimer.current);
+    inboxTimer.current = setTimeout(() => {
+      const my = ++inboxSeq.current;
+      const startedIn = slugRef.current;
+      const sigAtStart = ctxSigRef.current;
+      api.inbox(startedIn).then((d) => {
+        if (my !== inboxSeq.current || slugRef.current !== startedIn) return; // resposta fora de ordem
+        setInboxRemote({ status: 'ok', data: d, error: null, verifiedAt: Date.now(), ctxSig: sigAtStart });
+        setInboxReconcile(false);
+      }).catch((e) => {
+        if (my !== inboxSeq.current || slugRef.current !== startedIn) return;
+        if (e instanceof ApiError && e.code === 'unknown_project') { void confirmGone(); return; }
+        setInboxRemote((prev) => ({ ...prev, status: 'error', error: e instanceof ApiError ? e.message : 'Falha ao consultar a Inbox.' }));
+      });
+    }, DZ_DEBOUNCE_MS);
+  }, [confirmGone]);
+
   const load = useCallback(async () => {
     const id = ++loadSeq.current;
     try {
@@ -138,12 +192,19 @@ export function useWorkspaceState(slug: string) {
     setOverride(null);
     setConn('connecting');
     setDzRemote({ status: 'loading', data: null, error: null, verifiedAt: null });
+    setInboxRemote({ status: 'loading', data: null, error: null, verifiedAt: null, ctxSig: null });
+    setInboxOutcome(null);
+    setInboxReconcile(false);
+    inboxSeq.current++;
+    ownHandoff.current = null;
+    prevHandoff.current = undefined;
     goneRef.current = false;
     setGone(false);
     loadSeq.current++;
     void load();
     refreshDropzone();
-  }, [slug, load, refreshDropzone]);
+    refreshInbox();
+  }, [slug, load, refreshDropzone, refreshInbox]);
 
   useEffect(() => {
     dispatch({ type: 'KEY_CHANGED', key });
@@ -164,15 +225,16 @@ export function useWorkspaceState(slug: string) {
     };
     es.addEventListener('hello', () => {
       setConn('connected');
-      if (seenHello) { schedule(true); refreshDropzone(); } // reconectou: reconcilia com o servidor
+      if (seenHello) { schedule(true); refreshDropzone(); refreshInbox(); } // reconectou: reconcilia com o servidor
       seenHello = true;
     });
     es.onerror = () => setConn('reconnecting');
     es.addEventListener('changed', (e) => {
       const kinds: string[] = JSON.parse((e as MessageEvent).data).kinds ?? [];
       schedule(kinds.some((k) => PACK_KINDS.has(k)));
+      if (kinds.includes('inbox')) refreshInbox();
     });
-    es.addEventListener('ingested', () => schedule(true));
+    es.addEventListener('ingested', () => { schedule(true); refreshInbox(); });
     es.addEventListener('terminal', () => schedule(false));
     // Gravação na Dropzone: o evento só AVISA; o estado vem de GET /dropzone e a invalidação do prompt local é decidida pelos
     // metadados/hash (o eco da nossa própria gravação tem o mesmo sha256 e não invalida nada). Nunca toca no clipboard nem no foco.
@@ -183,7 +245,7 @@ export function useWorkspaceState(slug: string) {
       clearTimeout(timer);
       es.close();
     };
-  }, [slug, load, refreshDropzone, confirmGone, gone]);
+  }, [slug, load, refreshDropzone, refreshInbox, confirmGone, gone]);
 
   // Voltar para a aba: só atualiza dados (sem mexer no foco).
   useEffect(() => {
@@ -191,12 +253,13 @@ export function useWorkspaceState(slug: string) {
       if (document.visibilityState === 'visible') {
         void load();
         refreshDropzone();
+        refreshInbox();
         setPackTick((t) => t + 1);
       }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [load, refreshDropzone]);
+  }, [load, refreshDropzone, refreshInbox]);
 
   // Preparar o pacote ANTES de habilitar o copiar (o texto precisa estar pronto para o gesto).
   const needsPack = Boolean(!gone && ws?.task && ws.task.status === 'open' && ws.stage && ws.stage.tool !== 'claude-code');
@@ -224,6 +287,23 @@ export function useWorkspaceState(slug: string) {
 
   // Dropzone: reverifica quando a tarefa/etapa em foco muda (o servidor recalcula stale) — sem hash no Workspace (D-103).
   useEffect(() => { refreshDropzone(); }, [scope, refreshDropzone]);
+  // Inbox: a validação depende do contexto (etapa e último handoff); mudou → consulta de novo (a anterior deixa de habilitar ingestão).
+  useEffect(() => { if (ws) refreshInbox(); }, [ctxSig, ws !== null, refreshInbox]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // D-165/D-166: avanço EXTERNO (CLI, MCP, outra aba, Inbox em outro lugar). Identidade do último handoff persistido, não só a chave:
+  // uma nova passagem pode permanecer na mesma etapa. Ingestões iniciadas aqui registram a própria identidade e não caem neste ramo.
+  useEffect(() => {
+    if (!ws || !key) return;
+    const prev = prevHandoff.current;
+    prevHandoff.current = { key, id: handoffId };
+    if (prev === undefined || prev.id === handoffId) return; // primeira leitura ou sem mudança
+    if (prev.key !== key) return; // mudou o contexto (tarefa/etapa/perfil): KEY_CHANGED/CONTEXT_APPLIED já cuidam
+    if (handoffId === ownHandoff.current) return;
+    if (inFlight.current || inboxFlight.current) { ownHandoff.current = handoffId; return; } // eco da nossa própria operação em voo
+    dispatch({ type: 'EXTERNAL_ADVANCE', key });
+    setFilterState({ key: null, f: EMPTY_FILTERS });
+    setPackTick((t) => t + 1);
+  }, [handoffId, key, ws]);
 
   // Invalidação do prompt operacional (D-107/D-108): só com EVIDÊNCIA vinda do servidor — arquivo sumiu, foi editado, pertence a outro
   // contexto ou o sha256 difere do que ESTA aba gravou. Eco da mesma gravação (mesmo hash) não invalida. Não mexe no clipboard
@@ -252,7 +332,7 @@ export function useWorkspaceState(slug: string) {
   }, [state.pack.data, state.pack.status, state.pack.sig, key]);
 
   const saveDropzone = useCallback(() => {
-    if (!key || goneRef.current || dzFlight.current || mutRef.current || inFlight.current || state.dropzone.status === 'saving') return;
+    if (!key || goneRef.current || dzFlight.current || mutRef.current || inFlight.current || inboxFlight.current || state.dropzone.status === 'saving') return;
     if (state.pack.status !== 'ready' || state.pack.sig !== sigRef.current) return; // só grava com snapshot correspondente à configuração atual
     const snapshot = normalizeFilters(filterRef.current.key === key ? filterRef.current.f : EMPTY_FILTERS); // configuração imutável desta gravação
     dzFlight.current = true;
@@ -277,13 +357,14 @@ export function useWorkspaceState(slug: string) {
 
   const submit = useCallback(
     async (text: string, expectOverride?: { task: string | null; stage: string | null }) => {
-      if (inFlight.current || mutRef.current || dzFlight.current || goneRef.current || !key || !ws) return; // uma submissão por vez; nunca durante mutação de contexto
+      if (inFlight.current || inboxFlight.current || mutRef.current || dzFlight.current || goneRef.current || !key || !ws) return; // uma submissão por vez; nunca durante mutação de contexto
       const expect = expectOverride ?? { task: ws.task?.id ?? null, stage: ws.stage?.id ?? null };
       inFlight.current = true;
       submitExpect.current = expect;
       dispatch({ type: 'SUBMIT_START', key, text });
       try {
         const r = await api.ingest(slug, text, expect);
+        ownHandoff.current = r.workspace.last_handoff ? `${r.workspace.last_handoff.file}|${r.workspace.last_handoff.mtime}` : null;
         dispatch({ type: 'SUBMIT_OK', ws: r.workspace });
         setFilterState({ key: null, f: EMPTY_FILTERS }); // ingestão aceita zera os filtros efêmeros
         setWs(r.workspace);
@@ -306,6 +387,58 @@ export function useWorkspaceState(slug: string) {
     [key, ws, slug, toast, load],
   );
 
+  /**
+   * Ingestão de UM arquivo da Inbox, por gesto explícito (D-162). Mesmos guards síncronos das demais mutações (D-163).
+   * Sem retry automático: conflito ou resposta perdida exigem consulta nova antes de qualquer outra tentativa (D-167).
+   */
+  const ingestInboxFile = useCallback(async (f: InboxFile) => {
+    if (inboxFlight.current || inFlight.current || mutRef.current || dzFlight.current || goneRef.current || !ws?.task || !f.ok || !f.sha256) return;
+    if (inboxReconcile || inboxRemote.status !== 'ok' || inboxRemote.ctxSig !== ctxSigRef.current) return;
+    const expect = { task: ws.task.id, stage: ws.stage?.id ?? null };
+    if (inboxRemote.data?.context.task !== expect.task || inboxRemote.data?.context.stage !== expect.stage) return;
+    inboxFlight.current = true;
+    setInboxIngesting(f.file);
+    setInboxOutcome(null);
+    const startedIn = slug;
+    try {
+      const r = await api.ingestInbox(slug, f.file, f.sha256, expect);
+      if (slugRef.current !== startedIn) return;
+      ownHandoff.current = r.workspace.last_handoff ? `${r.workspace.last_handoff.file}|${r.workspace.last_handoff.mtime}` : null;
+      loadSeq.current++;
+      dispatch({ type: 'SUBMIT_OK', ws: r.workspace }); // foco suave, como a ingestão por colagem (D-166)
+      setFilterState({ key: null, f: EMPTY_FILTERS });
+      setWs(r.workspace);
+      setPackTick((t) => t + 1);
+      if (r.inbox && r.inbox.archived === false) {
+        setInboxOutcome({ file: f.file, kind: 'archive_failed', message: r.inbox.archive_error?.message ?? 'O handoff foi gravado, mas o arquivo não foi movido para processed/.' });
+        setInboxReconcile(true);
+      } else {
+        setInboxOutcome({ file: f.file, kind: 'ok', message: `Handoff salvo · próxima etapa: ${r.workspace.stage?.label ?? 'concluída'}` });
+      }
+      toast(`Handoff da Inbox salvo · próxima etapa: ${r.workspace.stage?.label ?? 'concluída'}`);
+    } catch (e) {
+      if (slugRef.current !== startedIn) return;
+      if (e instanceof RejectedError) {
+        setInboxOutcome({ file: f.file, kind: 'rejected', message: 'O servidor rejeitou o arquivo. Nada foi gravado e o arquivo continua na Inbox.', errors: e.result.errors });
+      } else if (e instanceof ApiError && e.isNetwork) {
+        setInboxOutcome({ file: f.file, kind: 'unknown', message: 'Sem resposta do servidor: não dá para saber se o handoff foi salvo. Reconsultei o estado; confira antes de tentar de novo.' });
+        setInboxReconcile(true);
+        void load();
+      } else if (e instanceof ApiError && ['stale', 'inbox_changed', 'already_ingested', 'inbox_not_found'].includes(e.code)) {
+        setInboxOutcome({ file: f.file, kind: 'conflict', message: `${e.message} Nada foi gravado por este clique; o estado foi recarregado.` });
+        setInboxReconcile(true);
+        void load();
+      } else {
+        setInboxOutcome({ file: f.file, kind: 'failed', message: e instanceof ApiError ? e.message : 'Erro inesperado ao ingerir o arquivo.' });
+        setInboxReconcile(true);
+      }
+    } finally {
+      inboxFlight.current = false;
+      setInboxIngesting(null);
+      refreshInbox(); // reconciliação autoritativa; só ela libera novas ingestões depois de falha/conflito
+    }
+  }, [ws, slug, inboxRemote, inboxReconcile, load, refreshInbox, toast]);
+
   const retrySubmit = useCallback(() => {
     if (state.pendingText) void submit(state.pendingText, submitExpect.current ?? undefined);
   }, [state.pendingText, submit]);
@@ -313,7 +446,7 @@ export function useWorkspaceState(slug: string) {
   /** Alterar filtros: invalida na hora (guard síncrono via ref) e a máquina descarta o estado da Dropzone. */
   const setFilters = useCallback((update: (cur: PackFilters) => PackFilters) => {
     const k = keyRef.current;
-    if (!k || dzFlight.current || inFlight.current || mutRef.current) return; // contexto ocupado: não muda a configuração durante gravação/ingestão
+    if (!k || dzFlight.current || inFlight.current || inboxFlight.current || mutRef.current) return; // contexto ocupado: não muda a configuração durante gravação/ingestão
     const cur = filterRef.current.key === k ? filterRef.current.f : EMPTY_FILTERS;
     const next = normalizeFilters(update(cur));
     if (filtersSig(next) === filtersSig(cur)) return;
@@ -339,6 +472,8 @@ export function useWorkspaceState(slug: string) {
     () => ({
       reload: () => void load(),
       refreshDropzone: () => { void refreshDropzone(); },
+      refreshInbox: () => { setInboxReconcile(true); refreshInbox(); },
+      dismissInboxOutcome: () => setInboxOutcome(null),
       refreshPack: () => setPackTick((t) => t + 1),
       setExcluded, setDiffOff, clearFilters, dropFilters,
       setProfile: (p: string) => scope && setOverride({ scope, profile: p }),
@@ -350,7 +485,7 @@ export function useWorkspaceState(slug: string) {
         void load();
       },
     }),
-    [load, slug, scope, setExcluded, setDiffOff, clearFilters, dropFilters, refreshDropzone],
+    [load, slug, scope, setExcluded, setDiffOff, clearFilters, dropFilters, refreshDropzone, refreshInbox],
   );
 
   /**
@@ -359,7 +494,7 @@ export function useWorkspaceState(slug: string) {
    */
   const mutate = useCallback(
     async (kind: ContextMutation, call: () => Promise<Workspace>, focus: boolean): Promise<Workspace> => {
-      if (inFlight.current || dzFlight.current || mutRef.current || goneRef.current) throw new ContextBusyError();
+      if (inFlight.current || inboxFlight.current || dzFlight.current || mutRef.current || goneRef.current) throw new ContextBusyError();
       mutRef.current = kind;
       setMutating(kind);
       const startedIn = slug;
@@ -390,5 +525,5 @@ export function useWorkspaceState(slug: string) {
   const closeTask = useCallback((id: string) => mutate('close', () => api.closeTask(slug, id), false), [mutate, slug]);
 
   const packFresh = state.pack.status === 'ready' && state.pack.sig === sig;
-  return { ws, setWs, loadError, conn, state, mode, profile, key, filters, packFresh, mutating, contextBusy, dzRemote, gone, createTask, focusTask, reopenTask, closeTask, copyPack, saveDropzone, copyPrompt, submit, retrySubmit, ...actions };
+  return { ws, setWs, loadError, conn, state, mode, profile, key, filters, packFresh, mutating, contextBusy, dzRemote, inboxRemote, inboxIngesting, inboxOutcome, inboxReconcile, ingestInboxFile, gone, createTask, focusTask, reopenTask, closeTask, copyPack, saveDropzone, copyPrompt, submit, retrySubmit, ...actions };
 }
